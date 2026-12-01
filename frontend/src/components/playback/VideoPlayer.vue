@@ -337,7 +337,7 @@ onBeforeUnmount(() => {
           v-for="value in RATES"
           :key="value"
           class="px-2.5 py-1 text-sm tabular-nums transition-colors"
-          :class="rate === value ? 'bg-accent text-white' : 'bg-canvas text-muted hover:text-fg'"
+          :class="rate === value ? 'bg-accent-fill text-white' : 'bg-canvas text-muted hover:text-fg'"
           @click="rate = value"
         >
           {{ value }}×

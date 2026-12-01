@@ -72,7 +72,7 @@ onBeforeUnmount(() => window.clearInterval(timer))
             :key="preset"
             type="button"
             class="badge cursor-pointer"
-            :class="draft.scanner.interval_minutes === preset ? 'bg-accent text-white' : 'bg-raised text-muted hover:text-fg'"
+            :class="draft.scanner.interval_minutes === preset ? 'bg-accent-fill text-white' : 'bg-raised text-muted hover:text-fg'"
             @click="draft.scanner.interval_minutes = preset"
           >
             {{ presetLabel(preset) }}

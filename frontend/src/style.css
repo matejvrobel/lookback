@@ -12,6 +12,8 @@
   --color-muted: var(--rv-muted);
   --color-accent: var(--rv-accent);
   --color-accent-strong: var(--rv-accent-strong);
+  --color-accent-fill: var(--rv-accent-fill);
+  --color-accent-fill-hover: var(--rv-accent-fill-hover);
   --color-danger: var(--rv-danger);
   --color-success: var(--rv-success);
   --color-warning: var(--rv-warning);
@@ -25,8 +27,10 @@
   --rv-line: #d3d7de;
   --rv-fg: #1f2329;
   --rv-muted: #5f6672;
-  --rv-accent: #2f7fd6;
-  --rv-accent-strong: #1f6fc5;
+  --rv-accent: #6b4fd8;
+  --rv-accent-strong: #5a3fc4;
+  --rv-accent-fill: #6b4fd8;
+  --rv-accent-fill-hover: #5a3fc4;
   --rv-danger: #d64545;
   --rv-success: #2f9e5b;
   --rv-warning: #c98a1b;
@@ -41,8 +45,10 @@
   --rv-line: #3d4350;
   --rv-fg: #e4e6eb;
   --rv-muted: #9aa0ab;
-  --rv-accent: #4f9fe8;
-  --rv-accent-strong: #6cb2f2;
+  --rv-accent: #8b7cf6;
+  --rv-accent-strong: #a597f8;
+  --rv-accent-fill: #7c5cf0;
+  --rv-accent-fill-hover: #6d4ee6;
   --rv-danger: #e05555;
   --rv-success: #3fb871;
   --rv-warning: #e0a43a;
@@ -67,7 +73,7 @@ body {
     @apply inline-flex items-center justify-center gap-2 rounded px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-primary {
-    @apply bg-accent text-white hover:bg-accent-strong;
+    @apply bg-accent-fill text-white hover:bg-accent-fill-hover;
   }
   .btn-default {
     @apply bg-raised text-fg hover:bg-hover;

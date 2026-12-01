@@ -10,7 +10,7 @@ defineProps<{ label?: string }>()
       role="switch"
       :aria-checked="model"
       class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors"
-      :class="model ? 'bg-accent' : 'bg-line'"
+      :class="model ? 'bg-accent-fill' : 'bg-line'"
       @click="model = !model"
     >
       <span

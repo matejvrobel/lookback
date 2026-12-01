@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="frontend/public/icon-512.png" width="32" height="32" alt="Lookback icon" />
+</p>
+
 # Lookback
 
 Self-hosted archive viewer for NVR and security camera recordings.
@@ -103,6 +107,36 @@ docker compose up -d
    - Anything else: match by **Regex**, for example `^garage/.*\.mkv$`.
 
    Use **Test** to see which indexed files a rule would claim. Existing recordings are reassigned automatically when you save.
+
+### Dashboards (Homepage, Homarr, CasaOS)
+
+Every running instance serves its icon at `/icon-512.png` (also `/icon-192.png` and `/favicon.svg`). The same file is available from GitHub:
+
+```
+https://raw.githubusercontent.com/matejvrobel/lookback/main/frontend/public/icon-512.png
+```
+
+For [Homepage](https://gethomepage.dev), add Lookback to `services.yaml`:
+
+```yaml
+- Cameras:
+    - Lookback:
+        icon: http://192.168.1.10:8765/icon-512.png
+        href: http://192.168.1.10:8765
+        description: Camera recordings
+        siteMonitor: http://192.168.1.10:8765/api/system/health
+```
+
+Or let Homepage discover it from Docker labels by adding this to the `lookback` service in the compose file:
+
+```yaml
+    labels:
+      homepage.group: Cameras
+      homepage.name: Lookback
+      homepage.icon: http://192.168.1.10:8765/icon-512.png
+      homepage.href: http://192.168.1.10:8765
+      homepage.description: Camera recordings
+```
 
 ## Configuration
 

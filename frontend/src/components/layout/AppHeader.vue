@@ -12,9 +12,7 @@ const emit = defineEmits<{ 'toggle-sidebar': [] }>()
       <AppIcon name="menu" />
     </button>
     <RouterLink to="/" class="flex items-center gap-2.5">
-      <span class="flex h-8 w-8 items-center justify-center rounded bg-accent text-white">
-        <AppIcon name="camera" :size="18" />
-      </span>
+      <img src="/favicon.svg" alt="" width="32" height="32" class="h-8 w-8" />
       <span class="text-lg font-semibold tracking-wide">{{ title }}</span>
     </RouterLink>
     <RouterLink

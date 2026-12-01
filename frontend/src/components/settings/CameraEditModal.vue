@@ -112,7 +112,7 @@ async function remove() {
             :key="type.value"
             type="button"
             class="px-3 py-1.5 text-sm transition-colors"
-            :class="form.match_type === type.value ? 'bg-accent text-white' : 'bg-canvas text-muted hover:text-fg'"
+            :class="form.match_type === type.value ? 'bg-accent-fill text-white' : 'bg-canvas text-muted hover:text-fg'"
             @click="selectMatchType(type.value)"
           >
             {{ type.label }}

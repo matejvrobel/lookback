@@ -61,7 +61,7 @@ function dayTitle(date: string, day: CalendarDay | undefined): string {
         :key="cell.date"
         class="relative flex aspect-square flex-col items-center justify-center rounded text-sm transition-colors"
         :class="[
-          cell.date === selected ? 'bg-accent text-white' : 'hover:bg-hover',
+          cell.date === selected ? 'bg-accent-fill text-white' : 'hover:bg-hover',
           !cell.inMonth && 'opacity-35',
           !byDate.has(cell.date) && cell.date !== selected && 'text-muted',
           cell.date === today && cell.date !== selected && 'font-bold text-accent ring-1 ring-accent/60',

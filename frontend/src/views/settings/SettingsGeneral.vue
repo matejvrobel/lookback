@@ -58,7 +58,7 @@ const RATES = [1, 2, 4, 8] as const
             :key="rate"
             type="button"
             class="px-3 py-1.5 text-sm"
-            :class="draft.ui.default_playback_rate === rate ? 'bg-accent text-white' : 'bg-canvas text-muted hover:text-fg'"
+            :class="draft.ui.default_playback_rate === rate ? 'bg-accent-fill text-white' : 'bg-canvas text-muted hover:text-fg'"
             @click="draft.ui.default_playback_rate = rate"
           >
             {{ rate }}×
