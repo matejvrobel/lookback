@@ -11,6 +11,8 @@ from app.api.deps import SessionDep
 from app.config import get_env
 from app.models import Camera, Recording
 from app.services.export import stream_export, write_concat_list
+from app.services.membership import in_cameras
+from app.services.membership import unassigned as unassigned_clause
 from app.services.settings_store import settings_store
 from app.services.timestamps import day_bounds
 
@@ -79,9 +81,9 @@ async def export_video(
             if camera is None:
                 raise HTTPException(404, "Camera not found")
             camera_name = camera.name
-            stmt = stmt.where(Recording.camera_id == camera_id)
+            stmt = stmt.where(in_cameras([camera_id]))
         else:
-            stmt = stmt.where(Recording.camera_id.is_(None))
+            stmt = stmt.where(unassigned_clause())
         recordings = (await session.scalars(stmt)).all()
         if not recordings:
             raise HTTPException(404, "No recordings in the selected range")

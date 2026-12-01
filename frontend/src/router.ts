@@ -20,12 +20,7 @@ export const router = createRouter({
       component: () => import('./views/PlaybackView.vue'),
       meta: { title: 'Calendar' },
     },
-    {
-      path: '/multiview',
-      name: 'multiview',
-      component: () => import('./views/MultiView.vue'),
-      meta: { title: 'Multi-view' },
-    },
+    { path: '/multiview', redirect: '/calendar' },
     {
       path: '/files',
       name: 'files',

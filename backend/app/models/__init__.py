@@ -1,5 +1,5 @@
 from app.models.camera import Camera, CameraGroup, MatchType, camera_group_members
-from app.models.recording import Recording, ThumbStatus
+from app.models.recording import Recording, ThumbStatus, recording_cameras
 from app.models.setting import SettingsSection
 
 __all__ = [
@@ -10,4 +10,5 @@ __all__ = [
     "SettingsSection",
     "ThumbStatus",
     "camera_group_members",
+    "recording_cameras",
 ]

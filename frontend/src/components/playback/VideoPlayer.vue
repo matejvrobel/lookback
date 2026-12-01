@@ -269,11 +269,22 @@ onMounted(() => {
   if (props.request) play(props.request.clip, props.request.offset)
 })
 
-onBeforeUnmount(() => {
+function stop() {
   loadToken += 1
   release(0)
   release(1)
-})
+  nextClip = null
+  preloadFor = null
+  current.value = null
+  method.value = null
+  clock.value = null
+  message.value = null
+  status.value = 'idle'
+}
+
+onBeforeUnmount(stop)
+
+defineExpose({ stop })
 </script>
 
 <template>

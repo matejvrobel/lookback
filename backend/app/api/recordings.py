@@ -9,6 +9,8 @@ from app.api.deps import CameraIdsQuery, GroupIdQuery, RecordingDep, SessionDep,
 from app.models import Recording, ThumbStatus
 from app.runtime import thumbnail_worker
 from app.schemas.recording import AdjacentRecordings, RecordingOut, RecordingPage
+from app.services.membership import in_cameras
+from app.services.membership import unassigned as unassigned_clause
 
 router = APIRouter(prefix="/recordings", tags=["recordings"])
 
@@ -26,9 +28,9 @@ async def list_recordings(
 ) -> RecordingPage:
     stmt = select(Recording)
     if unassigned:
-        stmt = stmt.where(Recording.camera_id.is_(None))
+        stmt = stmt.where(unassigned_clause())
     elif (ids := await resolve_camera_filter(session, camera_ids, group_id)) is not None:
-        stmt = stmt.where(Recording.camera_id.in_(ids))
+        stmt = stmt.where(in_cameras(ids))
     if start is not None:
         stmt = stmt.where(Recording.end_ts > start)
     if end is not None:
@@ -44,10 +46,10 @@ async def get_recording(recording: RecordingDep) -> Recording:
     return recording
 
 
-async def _neighbour(session: AsyncSession, recording: Recording, forward: bool) -> Recording | None:
-    same_camera = (
-        Recording.camera_id.is_(None) if recording.camera_id is None else Recording.camera_id == recording.camera_id
-    )
+async def _neighbour(
+    session: AsyncSession, recording: Recording, camera_id: int | None, forward: bool
+) -> Recording | None:
+    same_camera = unassigned_clause() if camera_id is None else in_cameras([camera_id])
     if forward:
         position = or_(
             Recording.start_ts > recording.start_ts,
@@ -65,9 +67,14 @@ async def _neighbour(session: AsyncSession, recording: Recording, forward: bool)
 
 
 @router.get("/{recording_id}/adjacent", response_model=AdjacentRecordings)
-async def adjacent_recordings(recording: RecordingDep, session: SessionDep) -> AdjacentRecordings:
-    previous = await _neighbour(session, recording, forward=False)
-    following = await _neighbour(session, recording, forward=True)
+async def adjacent_recordings(
+    recording: RecordingDep,
+    session: SessionDep,
+    camera_id: int | None = Query(None, description="Camera lane to follow; defaults to the recording's primary camera"),
+) -> AdjacentRecordings:
+    lane_camera = camera_id if camera_id is not None else recording.camera_id
+    previous = await _neighbour(session, recording, lane_camera, forward=False)
+    following = await _neighbour(session, recording, lane_camera, forward=True)
     return AdjacentRecordings(
         previous=RecordingOut.model_validate(previous) if previous else None,
         next=RecordingOut.model_validate(following) if following else None,

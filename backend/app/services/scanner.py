@@ -13,10 +13,11 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.config import get_env
 from app.database import SessionLocal, utcnow
-from app.models import Camera, Recording, ThumbStatus
+from app.models import Camera, Recording, ThumbStatus, recording_cameras
 from app.schemas.settings import AppSettings
 from app.services import ffmpeg
 from app.services.camera_matcher import CameraMatcher
+from app.services.membership import replace_memberships
 from app.services.settings_store import settings_store
 from app.services.thumbnails import remove_thumbnails
 from app.services.timestamps import compile_patterns, local_day, parse_path_timestamp
@@ -202,8 +203,9 @@ class Scanner:
             if not probe.duration and probe.error is None:
                 probe.duration = await ffmpeg.measure_duration(entry.path, ctx.settings.ffmpeg.ffmpeg_path)
 
-        rule = ctx.matcher.match(entry.rel_path)
-        patterns = ([rule.timestamp_pattern] if rule and rule.timestamp_pattern else []) + ctx.patterns
+        rules = ctx.matcher.match_all(entry.rel_path)
+        rule = rules[0] if rules else None
+        patterns =([rule.timestamp_pattern] if rule and rule.timestamp_pattern else []) + ctx.patterns
         duration = probe.duration or 0.0
 
         start = parse_path_timestamp(entry.rel_path, patterns, ctx.tz)
@@ -215,6 +217,7 @@ class Scanner:
 
         return {
             "camera_id": rule.camera_id if rule else None,
+            "camera_ids": [match.camera_id for match in rules],
             "path": entry.path,
             "root": entry.root,
             "rel_path": entry.rel_path,
@@ -241,13 +244,17 @@ class Scanner:
     async def _upsert(self, rows: list[dict[str, Any]]) -> None:
         if not rows:
             return
-        stmt = sqlite_insert(Recording).values(rows)
+        cameras_by_path = {row["path"]: row["camera_ids"] for row in rows}
+        values = [{key: value for key, value in row.items() if key != "camera_ids"} for row in rows]
+        stmt = sqlite_insert(Recording).values(values)
         stmt = stmt.on_conflict_do_update(
             index_elements=[Recording.path],
-            set_={key: stmt.excluded[key] for key in rows[0] if key != "path"},
+            set_={key: stmt.excluded[key] for key in values[0] if key != "path"},
         )
         async with SessionLocal() as session:
             await session.execute(stmt)
+            ids = await session.execute(select(Recording.id, Recording.path).where(Recording.path.in_(list(cameras_by_path))))
+            await replace_memberships(session, {row.id: cameras_by_path[row.path] for row in ids})
             await session.commit()
 
     async def _remove(self, ids: list[int]) -> None:
@@ -264,18 +271,28 @@ class Scanner:
         async with self._lock:
             async with SessionLocal() as session:
                 matcher = CameraMatcher((await session.scalars(select(Camera))).all())
+                current: dict[int, set[int]] = {}
+                for recording_id, camera_id in await session.execute(select(recording_cameras)):
+                    current.setdefault(recording_id, set()).add(camera_id)
+
+                primaries: list[dict[str, Any]] = []
+                memberships: dict[int, list[int]] = {}
                 rows = await session.execute(select(Recording.id, Recording.rel_path, Recording.camera_id))
-                changes = []
                 for row in rows:
-                    rule = matcher.match(row.rel_path)
-                    camera_id = rule.camera_id if rule else None
-                    if camera_id != row.camera_id:
-                        changes.append({"id": row.id, "camera_id": camera_id})
-                if changes:
-                    await session.execute(update(Recording), changes)
-                    await session.commit()
-        log.info("Camera rematch updated %d recordings", len(changes))
-        return len(changes)
+                    camera_ids = [rule.camera_id for rule in matcher.match_all(row.rel_path)]
+                    primary = camera_ids[0] if camera_ids else None
+                    if primary != row.camera_id:
+                        primaries.append({"id": row.id, "camera_id": primary})
+                    if set(camera_ids) != current.get(row.id, set()):
+                        memberships[row.id] = camera_ids
+                if primaries:
+                    await session.execute(update(Recording), primaries)
+                if memberships:
+                    await replace_memberships(session, memberships)
+                await session.commit()
+        changed = len({item["id"] for item in primaries} | set(memberships))
+        log.info("Camera rematch updated %d recordings", changed)
+        return changed
 
     async def invalidate_all(self) -> None:
         async with self._lock:

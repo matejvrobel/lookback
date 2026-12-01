@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import { api, buildQuery, errorMessage, sourceParams } from '../api/client'
 import type {
@@ -14,6 +14,7 @@ import type {
   TimelineData,
   TimelineLane,
 } from '../api/types'
+import MultiPlayer from '../components/multiview/MultiPlayer.vue'
 import DayTimeline from '../components/playback/DayTimeline.vue'
 import MonthCalendar from '../components/playback/MonthCalendar.vue'
 import SourceSelector from '../components/playback/SourceSelector.vue'
@@ -22,7 +23,10 @@ import AppIcon from '../components/ui/AppIcon.vue'
 import PageToolbar from '../components/ui/PageToolbar.vue'
 import { useCatalogStore } from '../stores/catalog'
 import { useSettingsStore } from '../stores/settings'
+import { firstClipStart } from '../utils/clips'
 import { formatDateLong, formatDuration, isoDateIn, shiftDate, todayIn } from '../utils/time'
+
+const MULTI_KEY = 'lookback.calendar-multiview'
 
 const route = useRoute()
 const router = useRouter()
@@ -46,9 +50,14 @@ const playhead = ref<number | null>(null)
 const autoplay = ref(true)
 const autoplayDay = ref(false)
 const rate = ref<PlaybackRate>(1)
+const multi = ref(readMulti())
+const multiTime = ref<number | null>(null)
+const playerRef = ref<InstanceType<typeof VideoPlayer> | null>(null)
+const multiRef = ref<InstanceType<typeof MultiPlayer> | null>(null)
 let timelineToken = 0
 let calendarToken = 0
 let startDayWhenLoaded = false
+let sourceChanged = false
 
 const ui = computed(() => settingsStore.settings?.ui)
 const timeZone = computed(() => timeline.value?.timezone ?? settingsStore.settings?.general.timezone ?? 'UTC')
@@ -57,10 +66,59 @@ const today = computed(() => todayIn(timeZone.value))
 const sourceKey = computed(() => JSON.stringify(source.value))
 const daySummary = computed(() => {
   const lanes = timeline.value?.lanes ?? []
-  const clips = lanes.reduce((sum, lane) => sum + lane.clips.length, 0)
-  const seconds = lanes.reduce((sum, lane) => sum + lane.clips.reduce((total, clip) => total + clip.end - clip.start, 0), 0)
-  return { clips, seconds, cameras: lanes.filter((lane) => lane.clips.length).length }
+  const unique = new Map(lanes.flatMap((lane) => lane.clips.map((clip) => [clip.id, clip.end - clip.start] as const)))
+  const seconds = [...unique.values()].reduce((total, duration) => total + duration, 0)
+  return { clips: unique.size, seconds, cameras: lanes.filter((lane) => lane.clips.length).length }
 })
+const multiLanes = computed(() => timeline.value?.lanes.filter((lane) => lane.camera_id !== null) ?? [])
+
+function readMulti(): boolean {
+  try {
+    return localStorage.getItem(MULTI_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function saveMulti(value: boolean) {
+  try {
+    localStorage.setItem(MULTI_KEY, value ? '1' : '0')
+  } catch {
+    return
+  }
+}
+
+async function toggleMulti() {
+  if (!multi.value) {
+    const resumeAt = currentClip.value ? playhead.value : null
+    multi.value = true
+    saveMulti(true)
+    currentClip.value = null
+    await nextTick()
+    multiRef.value?.start(resumeAt, resumeAt !== null)
+    return
+  }
+  const found = multiRef.value?.clipAtTime() ?? null
+  multi.value = false
+  saveMulti(false)
+  multiTime.value = null
+  await nextTick()
+  if (found) startPlayback(toPlayable(found.lane, found.clip), found.offset)
+}
+
+function stopIfCameraHidden() {
+  const clip = currentClip.value
+  if (multi.value || !clip || !timeline.value) return
+  if (timeline.value.lanes.some((lane) => lane.camera_id === clip.cameraId)) return
+  playerRef.value?.stop()
+  currentClip.value = null
+  playhead.value = null
+}
+
+function onTimelineSeek(payload: { lane: TimelineLane; ts: number }) {
+  if (multi.value) multiRef.value?.seek(payload.ts)
+  else onSeek(payload)
+}
 
 function parseSource(query: LocationQuery): SourceFilter {
   const camera = Number(query.camera)
@@ -91,6 +149,10 @@ function pickDate(date: string) {
 }
 
 function startDay(data: TimelineData) {
+  if (multi.value) {
+    multiRef.value?.start(firstClipStart(multiLanes.value), true)
+    return
+  }
   const lane = data.lanes.find((candidate) => candidate.clips.length)
   if (!lane) return
   const first = lane.clips[0]
@@ -105,8 +167,13 @@ async function loadTimeline() {
     const data = await api<TimelineData>(`/timeline${buildQuery({ date: selectedDate.value, ...sourceParams(source.value) })}`)
     if (token === timelineToken) {
       timeline.value = data
+      if (sourceChanged) {
+        sourceChanged = false
+        stopIfCameraHidden()
+      }
       if (startDayWhenLoaded) {
         startDayWhenLoaded = false
+        await nextTick()
         startDay(data)
       }
     }
@@ -152,19 +219,22 @@ async function findNeighbour(clip: PlayableClip, direction: 1 | -1): Promise<Pla
   const index = lane ? lane.clips.findIndex((candidate) => candidate.id === clip.id) : -1
   if (lane && index >= 0 && lane.clips[index + direction]) return toPlayable(lane, lane.clips[index + direction])
 
-  const adjacent = await api<AdjacentRecordings>(`/recordings/${clip.id}/adjacent`)
+  const query = clip.cameraId === null ? '' : buildQuery({ camera_id: clip.cameraId })
+  const adjacent = await api<AdjacentRecordings>(`/recordings/${clip.id}/adjacent${query}`)
   const recording = direction > 0 ? adjacent.next : adjacent.previous
   if (!recording) return null
   return {
     id: recording.id,
     start: recording.start_ts,
     end: recording.end_ts,
-    cameraId: recording.camera_id,
-    label: recording.camera_id === null ? 'Unassigned' : (catalog.cameraById.get(recording.camera_id)?.name ?? clip.label),
+    cameraId: clip.cameraId,
+    label: clip.label,
   }
 }
 
 async function neighbour(clip: PlayableClip, direction: 1 | -1, automatic: boolean): Promise<PlayableClip | null> {
+  const visible = timeline.value?.lanes.some((lane) => lane.camera_id === clip.cameraId) ?? true
+  if (automatic && !visible) return null
   const found = await findNeighbour(clip, direction)
   const changesDay = found !== null && isoDateIn(found.start, timeZone.value) !== isoDateIn(clip.start, timeZone.value)
   return automatic && changesDay && !autoplayDay.value ? null : found
@@ -183,6 +253,10 @@ function onNavigateMonth(year: number, month: number) {
   viewYear.value = year
   viewMonth.value = month
 }
+
+watch(sourceKey, () => {
+  sourceChanged = true
+})
 
 watch([selectedDate, sourceKey], () => {
   if (!selectedDate.value) return
@@ -237,6 +311,16 @@ onMounted(async () => {
           Today
         </button>
       </div>
+      <button
+        class="btn px-2.5"
+        :class="multi ? 'bg-accent-fill text-white hover:bg-accent-fill-hover' : 'btn-ghost'"
+        :aria-pressed="multi"
+        title="Multi-view: play all cameras of the current selection side by side"
+        @click="toggleMulti"
+      >
+        <AppIcon name="grid" />
+        <span class="hidden sm:inline">Multi-view</span>
+      </button>
       <template #right>
         <span v-if="timeline" class="text-sm text-muted">
           {{ daySummary.clips }} clips · {{ daySummary.cameras }} camera(s) · {{ formatDuration(daySummary.seconds) }}
@@ -262,7 +346,7 @@ onMounted(async () => {
           @select="pickDate"
           @navigate="onNavigateMonth"
         />
-        <div v-if="currentClip" class="card p-4 text-sm">
+        <div v-if="currentClip && !multi" class="card p-4 text-sm">
           <p class="mb-1 text-xs text-muted uppercase">Now playing</p>
           <p class="font-medium">{{ currentClip.label }}</p>
           <p class="text-muted">Clip #{{ currentClip.id }} · {{ formatDuration(currentClip.end - currentClip.start) }}</p>
@@ -270,7 +354,23 @@ onMounted(async () => {
       </div>
 
       <div class="@container flex min-w-0 flex-col gap-4 xl:min-h-0">
+        <template v-if="multi">
+          <MultiPlayer
+            v-if="timeline"
+            ref="multiRef"
+            v-model:rate="rate"
+            class="xl:min-h-64 xl:flex-1"
+            :lanes="multiLanes"
+            :day-start="timeline.day_start"
+            :day-end="timeline.day_end"
+            :time-zone="timeZone"
+            :hour12="hour12"
+            @time="multiTime = $event"
+          />
+        </template>
         <VideoPlayer
+          v-else
+          ref="playerRef"
           v-model:autoplay="autoplay"
           v-model:autoplay-day="autoplayDay"
           v-model:rate="rate"
@@ -290,11 +390,11 @@ onMounted(async () => {
           <div v-else :class="{ 'opacity-60 transition-opacity': timelineLoading }">
             <DayTimeline
               :data="timeline"
-              :current-clip-id="currentClip?.id ?? null"
-              :playhead="playhead"
+              :current-clip-id="multi ? null : (currentClip?.id ?? null)"
+              :playhead="multi ? multiTime : playhead"
               :hour12="hour12"
               :show-thumbnails="ui?.timeline_show_thumbnails ?? true"
-              @seek="onSeek"
+              @seek="onTimelineSeek"
             />
             <p v-if="!daySummary.clips" class="mt-3 text-center text-sm text-muted">
               No recordings on this day for the selected cameras.

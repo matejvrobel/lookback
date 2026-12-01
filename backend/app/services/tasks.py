@@ -34,6 +34,7 @@ class TaskManager:
 
     async def start(self) -> None:
         settings_store.subscribe(self._on_settings_changed)
+        self.spawn(self.scanner.rematch())
         self._loops = [
             asyncio.create_task(self._scan_loop(), name="scan-loop"),
             asyncio.create_task(self.thumbnails.run(), name="thumbnails"),

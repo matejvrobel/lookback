@@ -38,11 +38,17 @@ class CameraMatcher:
         return MatchRule(camera.id, camera.match_type, value, pattern, timestamp_pattern)
 
     def match(self, rel_path: str) -> MatchRule | None:
+        matches = self.match_all(rel_path, first_only=True)
+        return matches[0] if matches else None
+
+    def match_all(self, rel_path: str, first_only: bool = False) -> list[MatchRule]:
+        """Every camera rule that claims the path, in priority order."""
         posix = rel_path.replace("\\", "/")
         lowered = posix.lower()
         folders, _, filename = lowered.rpartition("/")
         folder_parts = folders.split("/") if folders else []
 
+        matches: list[MatchRule] = []
         for rule in self.rules:
             if rule.match_type == MatchType.folder:
                 if rule.value in ROOT_FOLDER_VALUES:
@@ -56,5 +62,7 @@ class CameraMatcher:
             else:
                 hit = rule.pattern is not None and rule.pattern.search(posix) is not None
             if hit:
-                return rule
-        return None
+                matches.append(rule)
+                if first_only:
+                    break
+        return matches

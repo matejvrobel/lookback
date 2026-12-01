@@ -8,6 +8,7 @@ from app.api.deps import SessionDep
 from app.models import Camera, Recording, ThumbStatus
 from app.runtime import scanner, task_manager
 from app.services import ffmpeg
+from app.services.membership import unassigned as unassigned_clause
 from app.services.settings_store import settings_store
 
 router = APIRouter(prefix="/system", tags=["system"])
@@ -21,7 +22,7 @@ async def health() -> dict:
 @router.get("/status")
 async def status(session: SessionDep) -> dict:
     recordings = await session.scalar(select(func.count()).select_from(Recording))
-    unassigned = await session.scalar(select(func.count()).where(Recording.camera_id.is_(None)))
+    unassigned = await session.scalar(select(func.count()).select_from(Recording).where(unassigned_clause()))
     pending_thumbs = await session.scalar(
         select(func.count()).where(Recording.thumb_status == ThumbStatus.pending)
     )

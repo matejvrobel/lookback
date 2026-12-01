@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import SessionDep
-from app.models import Camera, Recording
+from app.models import Camera, Recording, recording_cameras
 from app.runtime import scanner
 from app.schemas.camera import (
     CameraBase,
@@ -45,7 +45,11 @@ async def _commit(session: SessionDep) -> None:
 @router.get("", response_model=list[CameraOut])
 async def list_cameras(session: SessionDep) -> list[CameraOut]:
     counts = dict(
-        (await session.execute(select(Recording.camera_id, func.count()).group_by(Recording.camera_id))).all()
+        (
+            await session.execute(
+                select(recording_cameras.c.camera_id, func.count()).group_by(recording_cameras.c.camera_id)
+            )
+        ).all()
     )
     cameras = (await session.scalars(select(Camera).order_by(Camera.sort_order, Camera.name))).all()
     return [

@@ -1,7 +1,7 @@
 import enum
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, Enum, ForeignKey, Index, String, Text
+from sqlalchemy import BigInteger, Column, DateTime, Enum, ForeignKey, Index, String, Table, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base, utcnow
@@ -13,6 +13,14 @@ class ThumbStatus(str, enum.Enum):
     failed = "failed"
 
 
+recording_cameras = Table(
+    "recording_cameras",
+    Base.metadata,
+    Column("recording_id", ForeignKey("recordings.id", ondelete="CASCADE"), primary_key=True),
+    Column("camera_id", ForeignKey("cameras.id", ondelete="CASCADE"), primary_key=True, index=True),
+)
+
+
 class Recording(Base):
     __tablename__ = "recordings"
     __table_args__ = (
@@ -22,6 +30,7 @@ class Recording(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    # Primary camera (first matching rule by priority); every matching camera is listed in recording_cameras.
     camera_id: Mapped[int | None] = mapped_column(ForeignKey("cameras.id", ondelete="SET NULL"))
 
     path: Mapped[str] = mapped_column(String(1024), unique=True)
