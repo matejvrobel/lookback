@@ -7,6 +7,8 @@ from app.models import Camera, MatchType
 
 log = logging.getLogger(__name__)
 
+ROOT_FOLDER_VALUES = frozenset({"", "."})
+
 
 @dataclass(frozen=True, slots=True)
 class MatchRule:
@@ -43,7 +45,12 @@ class CameraMatcher:
 
         for rule in self.rules:
             if rule.match_type == MatchType.folder:
-                hit = lowered.startswith(rule.value + "/") if "/" in rule.value else rule.value in folder_parts
+                if rule.value in ROOT_FOLDER_VALUES:
+                    hit = not folder_parts
+                elif "/" in rule.value:
+                    hit = lowered.startswith(rule.value + "/")
+                else:
+                    hit = rule.value in folder_parts
             elif rule.match_type == MatchType.prefix:
                 hit = filename.startswith(rule.value)
             else:

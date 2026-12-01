@@ -66,6 +66,12 @@ class MatchTestResult(BaseModel):
     samples: list[str]
 
 
+class FolderInfo(BaseModel):
+    path: str
+    depth: int
+    files: int
+
+
 class GroupBase(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     sort_order: int = 0

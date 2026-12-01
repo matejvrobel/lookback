@@ -7,6 +7,7 @@ import AppIcon from '../ui/AppIcon.vue'
 import FormRow from '../ui/FormRow.vue'
 import ModalDialog from '../ui/ModalDialog.vue'
 import ToggleSwitch from '../ui/ToggleSwitch.vue'
+import FolderPicker from './FolderPicker.vue'
 
 const props = defineProps<{ camera: Camera | null }>()
 const emit = defineEmits<{ close: [] }>()
@@ -17,7 +18,7 @@ const MATCH_TYPES: { value: MatchType; label: string; placeholder: string; help:
     value: 'folder',
     label: 'Folder',
     placeholder: 'FrontDoor',
-    help: 'A folder name anywhere in the path, or a path prefix like "NVR/FrontDoor".',
+    help: 'A folder name anywhere in the path, a path like "NVR/FrontDoor", or "." for files directly in the recordings folder. Use Browse to pick one.',
   },
   { value: 'prefix', label: 'Filename prefix', placeholder: 'front_', help: 'Matches files whose name starts with this text.' },
   {
@@ -43,6 +44,7 @@ const saving = ref(false)
 const error = ref<string | null>(null)
 const testing = ref(false)
 const testResult = ref<MatchTestResult | null>(null)
+const browsing = ref(false)
 const matchType = computed(() => MATCH_TYPES.find((type) => type.value === form.match_type)!)
 const canSave = computed(() => form.name.trim() && form.match_value.trim() && !saving.value)
 
@@ -59,6 +61,18 @@ async function testMatch() {
   } finally {
     testing.value = false
   }
+}
+
+function pickFolder(path: string) {
+  form.match_value = path
+  browsing.value = false
+  testMatch()
+}
+
+function selectMatchType(type: MatchType) {
+  form.match_type = type
+  testResult.value = null
+  browsing.value = false
 }
 
 async function submit() {
@@ -99,7 +113,7 @@ async function remove() {
             type="button"
             class="px-3 py-1.5 text-sm transition-colors"
             :class="form.match_type === type.value ? 'bg-accent text-white' : 'bg-canvas text-muted hover:text-fg'"
-            @click="form.match_type = type.value; testResult = null"
+            @click="selectMatchType(type.value)"
           >
             {{ type.label }}
           </button>
@@ -115,11 +129,23 @@ async function remove() {
             required
             @input="testResult = null"
           />
+          <button
+            v-if="form.match_type === 'folder'"
+            type="button"
+            class="btn btn-default"
+            :class="{ 'ring-1 ring-accent': browsing }"
+            :aria-expanded="browsing"
+            @click="browsing = !browsing"
+          >
+            <AppIcon name="folder" :size="16" />
+            Browse
+          </button>
           <button type="button" class="btn btn-default" :disabled="!form.match_value.trim() || testing" @click="testMatch">
             <AppIcon name="search" :size="16" />
             Test
           </button>
         </div>
+        <FolderPicker v-if="browsing" :selected="form.match_value" :camera-id="camera?.id" @pick="pickFolder" />
         <div v-if="testResult" class="mt-2 rounded border border-line bg-canvas p-2 text-xs">
           <p class="mb-1 font-medium" :class="testResult.matched ? 'text-success' : 'text-warning'">
             {{ testResult.matched }} indexed file(s) match

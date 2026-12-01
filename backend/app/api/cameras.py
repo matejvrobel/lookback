@@ -1,4 +1,5 @@
 import json
+from collections import Counter
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import ValidationError
@@ -8,10 +9,21 @@ from sqlalchemy.exc import IntegrityError
 from app.api.deps import SessionDep
 from app.models import Camera, Recording
 from app.runtime import scanner
-from app.schemas.camera import CameraBase, CameraCreate, CameraOut, CameraUpdate, MatchTestRequest, MatchTestResult
+from app.schemas.camera import (
+    CameraBase,
+    CameraCreate,
+    CameraOut,
+    CameraUpdate,
+    FolderInfo,
+    MatchTestRequest,
+    MatchTestResult,
+)
 from app.services.camera_matcher import CameraMatcher
 
 router = APIRouter(prefix="/cameras", tags=["cameras"])
+
+MAX_FOLDER_DEPTH = 3
+MAX_FOLDERS = 1000
 
 
 async def _get_camera(session: SessionDep, camera_id: int) -> Camera:
@@ -58,6 +70,23 @@ async def test_match(payload: MatchTestRequest, session: SessionDep) -> MatchTes
         raise HTTPException(422, "Invalid match expression")
     matched = [path for path in await session.scalars(select(Recording.rel_path)) if matcher.match(path)]
     return MatchTestResult(matched=len(matched), samples=matched[:20])
+
+
+@router.get("/folders", response_model=list[FolderInfo])
+async def list_folders(session: SessionDep) -> list[FolderInfo]:
+    """Folders of indexed recordings for the folder picker; "." stands for files directly in a root folder."""
+    root_files = 0
+    counts: Counter[str] = Counter()
+    for rel_path in await session.scalars(select(Recording.rel_path)):
+        parts = rel_path.replace("\\", "/").split("/")[:-1]
+        if not parts:
+            root_files += 1
+        for depth in range(1, min(len(parts), MAX_FOLDER_DEPTH) + 1):
+            counts["/".join(parts[:depth])] += 1
+
+    folders = [FolderInfo(path=".", depth=0, files=root_files)] if root_files else []
+    folders += [FolderInfo(path=path, depth=path.count("/") + 1, files=files) for path, files in sorted(counts.items())]
+    return folders[:MAX_FOLDERS]
 
 
 @router.get("/{camera_id}", response_model=CameraOut)

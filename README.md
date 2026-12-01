@@ -32,21 +32,18 @@ You need a host with Docker. Mount your recordings read-only at `/recordings`.
 2. Paste one of the compose files below into the editor:
    - Recordings in a folder on the host: [`compose.yaml`](compose.yaml)
    - Recordings on an SMB/NAS share: [`examples/compose.smb.yaml`](examples/compose.smb.yaml)
-3. Fill in the **.env** editor below the compose file. For the SMB variant, use [`examples/smb.env`](examples/smb.env) as a template:
+3. Fill in the **.env** editor below the compose file. For `compose.yaml` use [`.env.example`](.env.example) and point `RECORDINGS_PATH` at the folder with your recordings:
 
    ```ini
    PUID=1000
    PGID=1000
    TZ=Europe/Prague
    PORT=8765
-   SMB_HOST=192.168.1.10
-   SMB_SHARE=Media/Camera
-   SMB_USER=camera
-   SMB_PASS=change-me
+   RECORDINGS_PATH=/mnt/nas/cameras
    ```
 
-   For the host-folder variant, set `RECORDINGS_PATH` instead of the `SMB_*` variables.
-4. Click **Deploy**, then open `http://<server>:8765`.
+   For the SMB variant use [`examples/smb.env`](examples/smb.env) instead, which replaces `RECORDINGS_PATH` with the `SMB_*` variables.
+4. Click **Deploy**, then open `http://<server>:8765`. If another app already uses port 8765, change `PORT`.
 
 To update later, open the stack and click **Update**. Dockge pulls the new `latest` image and recreates the container.
 
@@ -64,7 +61,11 @@ cd lookback
 curl -fsSLo compose.yaml https://raw.githubusercontent.com/matejvrobel/lookback/main/compose.yaml
 ```
 
-Create a `.env` file next to it (see the variables below), then start it:
+```bash
+curl -fsSLo .env https://raw.githubusercontent.com/matejvrobel/lookback/main/.env.example
+```
+
+Edit `.env` (at least `RECORDINGS_PATH` and `TZ`, see the variables below), then start it:
 
 ```bash
 docker compose up -d
@@ -94,13 +95,14 @@ docker compose up -d
 
 1. **Settings → General:** check the timezone. Times in filenames are read in this zone, and days on the calendar are split by it. It defaults to `TZ` from the environment.
 2. **Settings → Library:** the recording folder defaults to `/recordings`. Add more folders if you mount several.
-3. **Settings → Cameras → Add Camera:**
-   - One folder per camera (`/recordings/FrontDoor/...`): match by **Folder** with the folder name.
+3. **Settings → Scanner → Scan Now.** Files are indexed even before any camera exists; they show up as "Unassigned" until a camera claims them. Thumbnails are generated in the background afterwards.
+4. **Settings → Cameras → Add Camera:**
+   - One folder per camera (`/recordings/FrontDoor/...`): match by **Folder** and click **Browse** to pick the folder from the indexed ones.
+   - Recordings directly in the recordings folder (a single camera, no sub-folders): match by **Folder** with `.`, or pick **Root folder** in **Browse**.
    - Files of all cameras in one folder with a prefix (`front_...`): match by **Filename prefix**.
-   - Anything else, or a single camera whose files sit directly in the root: match by **Regex**, for example `^\d{8}-\d{6}`.
+   - Anything else: match by **Regex**, for example `^garage/.*\.mkv$`.
 
-   Use **Test** to see which indexed files a rule would claim.
-4. **Settings → Scanner → Scan Now.** Thumbnails are generated in the background afterwards.
+   Use **Test** to see which indexed files a rule would claim. Existing recordings are reassigned automatically when you save.
 
 ## Configuration
 
@@ -111,7 +113,7 @@ docker compose up -d
 | `PUID` / `PGID` | `1000` | User and group the app runs as. `/config` and `/cache` are handed over to them on start. |
 | `TZ` | `UTC` | Default timezone for filename timestamps and calendar days. |
 | `PORT` | `8765` | Host port (compose files only). |
-| `RECORDINGS_PATH` | `./recordings` | Host folder with recordings (`compose.yaml`). |
+| `RECORDINGS_PATH` | `./recordings` | Host folder with recordings (`compose.yaml`). Template: [`.env.example`](.env.example). |
 | `SMB_HOST`, `SMB_SHARE`, `SMB_USER`, `SMB_PASS`, `SMB_VERSION` | | SMB share settings (`examples/compose.smb.yaml`). |
 
 Everything else (paths, scan interval, cameras, groups, FFmpeg, thumbnails, UI) is configured in the web UI and stored in the database.

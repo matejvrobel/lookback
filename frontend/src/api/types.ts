@@ -30,6 +30,12 @@ export interface MatchTestResult {
   samples: string[]
 }
 
+export interface FolderInfo {
+  path: string
+  depth: number
+  files: number
+}
+
 export interface GeneralSettings {
   instance_name: string
   timezone: string

@@ -90,7 +90,7 @@ class ThumbnailWorker:
     async def _generate(
         self, recording: Recording, config: ThumbnailSettings, ff: FFmpegSettings, semaphore: asyncio.Semaphore
     ) -> dict[str, Any]:
-        interval = max(float(config.interval_seconds), recording.duration / config.max_per_clip)
+        interval = min(max(float(config.interval_seconds), recording.duration / config.max_per_clip), recording.duration)
         count = max(1, math.ceil(recording.duration / interval))
         sprite_error = None
 
