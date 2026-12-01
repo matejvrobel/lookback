@@ -76,6 +76,30 @@ export function monthMatrix(year: number, month: number, firstDay: 0 | 1): Month
   })
 }
 
+export function formatDateTime(timestamp: number, timeZone: string, hour12: boolean): string {
+  return formatter(`datetime:${timeZone}:${hour12}`, {
+    timeZone,
+    day: 'numeric',
+    month: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: hour12 ? 'h12' : 'h23',
+  }).format(new Date(timestamp * 1000))
+}
+
+export function formatBytes(bytes: number): string {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let value = bytes
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit += 1
+  }
+  return `${value.toFixed(value >= 100 || unit === 0 ? 0 : 1)} ${units[unit]}`
+}
+
 export function formatDuration(seconds: number): string {
   const total = Math.max(0, Math.round(seconds))
   const hours = Math.floor(total / 3600)

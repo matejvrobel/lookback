@@ -19,6 +19,8 @@ export type SettingsKey = (typeof settingsSections)[number]['key']
 
 export const mainNavigation: (NavItem & { children?: NavItem[] })[] = [
   { label: 'Calendar', to: '/calendar', icon: 'calendar' },
+  { label: 'Multi-view', to: '/multiview', icon: 'grid' },
+  { label: 'Files', to: '/files', icon: 'folder' },
   {
     label: 'Settings',
     to: '/settings',

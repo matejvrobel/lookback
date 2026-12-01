@@ -30,6 +30,40 @@ export interface MatchTestResult {
   samples: string[]
 }
 
+export type BrowseSort = 'newest' | 'oldest' | 'name' | 'size'
+
+export interface BrowseFolder {
+  name: string
+  path: string
+  files: number
+  size: number
+  latest: number | null
+}
+
+export interface BrowseFile {
+  id: number
+  name: string
+  camera_id: number | null
+  start_ts: number
+  end_ts: number
+  duration: number
+  size: number
+  container: string
+  video_codec: string | null
+  thumb_status: 'pending' | 'done' | 'failed'
+}
+
+export interface BrowseResult {
+  roots: string[]
+  root: string
+  path: string
+  folders: BrowseFolder[]
+  files: BrowseFile[]
+  total_files: number
+  offset: number
+  limit: number
+}
+
 export interface FolderInfo {
   path: string
   depth: number

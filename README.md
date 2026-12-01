@@ -15,6 +15,9 @@ The UI follows the style of the *arr apps (Sonarr, Radarr): dark by default, sid
 - **Calendar and timeline.** Pick a day, see every camera as its own lane, zoom down to individual clips and hover to preview the exact frame.
 - **Cameras and groups.** A camera is a rule: a folder, a filename prefix or a regex. Show one camera, a group or all of them on the same time axis.
 - **Player.** 1×/2×/4×/8× speed, previous/next clip, download, and **auto-play next**: the next chunk is preloaded into a second video element and swapped in when the current one ends, so 1–2 minute chunks play as one continuous stream.
+- **Multi-view.** Watch any number of cameras side by side, stacked, in an automatic grid or with one camera enlarged, all synced to the same moment with a shared timeline. Periods without recordings are skipped.
+- **Files.** Browse the recording folders like a simple file explorer, filter and sort, play or download any recording.
+- **Downloads.** The current recording, a whole day, or any date-time range of one camera joined into a single MP4, at 1× to 8× speed.
 - **Works with what you have.** Browser-compatible MP4 is served directly with HTTP Range (seekable). H.264 MKV is remuxed to MP4 on the fly. Anything else is transcoded to HLS with FFmpeg, optionally with VAAPI, Quick Sync or NVENC.
 - **Timestamps from filenames.** Built-in patterns cover common NVR naming (`20260826-103639.mp4`, `ch01_20240115143000.mkv`, `2024-01-15/001/dav/14/14.30.00-…`, Unix timestamps). You can add your own regexes.
 - **Scanner.** Periodic scans plus an optional file watcher. Unchanged files are skipped, files still being written are left for the next scan, and an offline share never wipes the index.

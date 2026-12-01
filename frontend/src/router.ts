@@ -21,6 +21,18 @@ export const router = createRouter({
       meta: { title: 'Calendar' },
     },
     {
+      path: '/multiview',
+      name: 'multiview',
+      component: () => import('./views/MultiView.vue'),
+      meta: { title: 'Multi-view' },
+    },
+    {
+      path: '/files',
+      name: 'files',
+      component: () => import('./views/BrowseView.vue'),
+      meta: { title: 'Files' },
+    },
+    {
       path: '/settings',
       component: () => import('./views/SettingsView.vue'),
       redirect: '/settings/library',
