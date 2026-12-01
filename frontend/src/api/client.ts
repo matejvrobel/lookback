@@ -62,4 +62,5 @@ export const media = {
   poster: (id: number) => `/api/recordings/${id}/thumbnail.jpg`,
   sprite: (id: number) => `/api/recordings/${id}/sprite.jpg`,
   download: (id: number) => `/api/recordings/${id}/file?download=true`,
+  export: (params: Record<string, QueryValue>) => `/api/export${buildQuery(params)}`,
 }

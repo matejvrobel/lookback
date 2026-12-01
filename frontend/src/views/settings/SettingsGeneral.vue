@@ -69,6 +69,18 @@ const RATES = [1, 2, 4, 8] as const
         <ToggleSwitch v-model="draft.ui.autoplay_next" />
       </FormRow>
       <FormRow
+        label="Continue into the next day"
+        help="Default state of the player toggle. When off, auto-play stops after the last recording of the day."
+      >
+        <ToggleSwitch v-model="draft.ui.autoplay_next_day" />
+      </FormRow>
+      <FormRow
+        label="Play when selecting a day"
+        help="Clicking a day starts its first recording right away. With all cameras or a group, the first camera in the camera order that has recordings that day is played."
+      >
+        <ToggleSwitch v-model="draft.ui.play_on_day_select" />
+      </FormRow>
+      <FormRow
         label="Merge gaps up to"
         input-id="gap"
         help="Clips separated by less than this are drawn as one continuous block on the timeline."

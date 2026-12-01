@@ -12,6 +12,7 @@ from app.runtime import scanner
 from app.schemas.camera import (
     CameraBase,
     CameraCreate,
+    CameraOrder,
     CameraOut,
     CameraUpdate,
     FolderInfo,
@@ -60,6 +61,23 @@ async def create_camera(payload: CameraCreate, session: SessionDep, background: 
     await _commit(session)
     background.add_task(scanner.rematch)
     return camera
+
+
+@router.post("/reorder", response_model=list[CameraOut])
+async def reorder_cameras(payload: CameraOrder, session: SessionDep) -> list[CameraOut]:
+    """Sets sort_order from the given id order; cameras missing from the list keep their relative order after it."""
+    cameras = (await session.scalars(select(Camera).order_by(Camera.sort_order, Camera.name))).all()
+    by_id = {camera.id: camera for camera in cameras}
+    unknown = [camera_id for camera_id in payload.camera_ids if camera_id not in by_id]
+    if unknown or len(set(payload.camera_ids)) != len(payload.camera_ids):
+        raise HTTPException(422, f"Unknown or duplicate camera ids: {unknown or payload.camera_ids}")
+    requested = set(payload.camera_ids)
+    ordered = [by_id[camera_id] for camera_id in payload.camera_ids]
+    ordered += [camera for camera in cameras if camera.id not in requested]
+    for position, camera in enumerate(ordered):
+        camera.sort_order = position
+    await session.commit()
+    return await list_cameras(session)
 
 
 @router.post("/test-match", response_model=MatchTestResult)

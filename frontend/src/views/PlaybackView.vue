@@ -44,9 +44,11 @@ const request = ref<PlayRequest | null>(null)
 const currentClip = ref<PlayableClip | null>(null)
 const playhead = ref<number | null>(null)
 const autoplay = ref(true)
+const autoplayDay = ref(false)
 const rate = ref<PlaybackRate>(1)
 let timelineToken = 0
 let calendarToken = 0
+let startDayWhenLoaded = false
 
 const ui = computed(() => settingsStore.settings?.ui)
 const timeZone = computed(() => timeline.value?.timezone ?? settingsStore.settings?.general.timezone ?? 'UTC')
@@ -75,13 +77,39 @@ function selectDate(date: string) {
   viewMonth.value = month
 }
 
+function pickDate(date: string) {
+  if (!ui.value?.play_on_day_select) {
+    selectDate(date)
+    return
+  }
+  if (date === selectedDate.value && timeline.value?.date === date) {
+    startDay(timeline.value)
+    return
+  }
+  startDayWhenLoaded = true
+  selectDate(date)
+}
+
+function startDay(data: TimelineData) {
+  const lane = data.lanes.find((candidate) => candidate.clips.length)
+  if (!lane) return
+  const first = lane.clips[0]
+  startPlayback(toPlayable(lane, first), Math.max(0, data.day_start - first.start))
+}
+
 async function loadTimeline() {
   const token = ++timelineToken
   timelineLoading.value = true
   timelineError.value = null
   try {
     const data = await api<TimelineData>(`/timeline${buildQuery({ date: selectedDate.value, ...sourceParams(source.value) })}`)
-    if (token === timelineToken) timeline.value = data
+    if (token === timelineToken) {
+      timeline.value = data
+      if (startDayWhenLoaded) {
+        startDayWhenLoaded = false
+        startDay(data)
+      }
+    }
   } catch (error) {
     if (token === timelineToken) timelineError.value = errorMessage(error)
   } finally {
@@ -119,7 +147,7 @@ function onSeek({ lane, ts }: { lane: TimelineLane; ts: number }) {
   if (target) startPlayback(toPlayable(lane, target), containing ? ts - target.start : 0)
 }
 
-async function neighbour(clip: PlayableClip, direction: 1 | -1): Promise<PlayableClip | null> {
+async function findNeighbour(clip: PlayableClip, direction: 1 | -1): Promise<PlayableClip | null> {
   const lane = timeline.value?.lanes.find((candidate) => candidate.camera_id === clip.cameraId)
   const index = lane ? lane.clips.findIndex((candidate) => candidate.id === clip.id) : -1
   if (lane && index >= 0 && lane.clips[index + direction]) return toPlayable(lane, lane.clips[index + direction])
@@ -136,8 +164,14 @@ async function neighbour(clip: PlayableClip, direction: 1 | -1): Promise<Playabl
   }
 }
 
-const resolveNext = (clip: PlayableClip) => neighbour(clip, 1)
-const resolvePrevious = (clip: PlayableClip) => neighbour(clip, -1)
+async function neighbour(clip: PlayableClip, direction: 1 | -1, automatic: boolean): Promise<PlayableClip | null> {
+  const found = await findNeighbour(clip, direction)
+  const changesDay = found !== null && isoDateIn(found.start, timeZone.value) !== isoDateIn(clip.start, timeZone.value)
+  return automatic && changesDay && !autoplayDay.value ? null : found
+}
+
+const resolveNext = (clip: PlayableClip, automatic: boolean) => neighbour(clip, 1, automatic)
+const resolvePrevious = (clip: PlayableClip, automatic: boolean) => neighbour(clip, -1, automatic)
 
 function onClipChange(clip: PlayableClip) {
   currentClip.value = clip
@@ -167,6 +201,7 @@ onMounted(async () => {
     const settings = await settingsStore.load()
     await catalog.load()
     autoplay.value = settings.ui.autoplay_next
+    autoplayDay.value = settings.ui.autoplay_next_day
     rate.value = settings.ui.default_playback_rate
     source.value = parseSource(route.query)
 
@@ -185,20 +220,20 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="flex min-h-full flex-col">
+  <div class="flex min-h-full flex-col xl:h-full">
     <PageToolbar>
       <SourceSelector v-model="source" />
       <div class="flex items-center gap-1">
-        <button class="btn btn-ghost px-2" title="Previous day" :disabled="!ready" @click="selectDate(shiftDate(selectedDate, -1))">
+        <button class="btn btn-ghost px-2" title="Previous day" :disabled="!ready" @click="pickDate(shiftDate(selectedDate, -1))">
           <AppIcon name="chevron-left" />
         </button>
         <span class="min-w-0 px-1 text-sm font-medium whitespace-nowrap">
           {{ selectedDate ? formatDateLong(selectedDate) : '…' }}
         </span>
-        <button class="btn btn-ghost px-2" title="Next day" :disabled="!ready" @click="selectDate(shiftDate(selectedDate, 1))">
+        <button class="btn btn-ghost px-2" title="Next day" :disabled="!ready" @click="pickDate(shiftDate(selectedDate, 1))">
           <AppIcon name="chevron-right" />
         </button>
-        <button class="btn btn-ghost text-sm" :disabled="!ready || selectedDate === today" @click="selectDate(today)">
+        <button class="btn btn-ghost text-sm" :disabled="!ready || selectedDate === today" @click="pickDate(today)">
           Today
         </button>
       </div>
@@ -211,8 +246,11 @@ onMounted(async () => {
 
     <div v-if="loadError" class="m-6 card text-danger">{{ loadError }}</div>
 
-    <div v-else class="grid grid-cols-1 gap-4 p-4 sm:p-6 xl:grid-cols-[20rem_minmax(0,1fr)]">
-      <div class="grid content-start gap-4 md:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-1">
+    <div
+      v-else
+      class="grid grid-cols-1 gap-4 p-4 sm:p-6 xl:min-h-0 xl:flex-1 xl:grid-cols-[20rem_minmax(0,1fr)] xl:grid-rows-[minmax(0,1fr)]"
+    >
+      <div class="grid content-start gap-4 md:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-1 xl:overflow-y-auto">
         <MonthCalendar
           :year="viewYear"
           :month="viewMonth"
@@ -221,7 +259,7 @@ onMounted(async () => {
           :days="calendarDays"
           :first-day-of-week="ui?.first_day_of_week ?? 1"
           :loading="calendarLoading"
-          @select="selectDate"
+          @select="pickDate"
           @navigate="onNavigateMonth"
         />
         <div v-if="currentClip" class="card p-4 text-sm">
@@ -231,33 +269,37 @@ onMounted(async () => {
         </div>
       </div>
 
-      <VideoPlayer
-        v-model:autoplay="autoplay"
-        v-model:rate="rate"
-        :request="request"
-        :time-zone="timeZone"
-        :hour12="hour12"
-        :resolve-next="resolveNext"
-        :resolve-previous="resolvePrevious"
-        @clip-change="onClipChange"
-        @time="playhead = $event"
-      />
+      <div class="@container flex min-w-0 flex-col gap-4 xl:min-h-0">
+        <VideoPlayer
+          v-model:autoplay="autoplay"
+          v-model:autoplay-day="autoplayDay"
+          v-model:rate="rate"
+          class="xl:min-h-64"
+          :request="request"
+          :time-zone="timeZone"
+          :hour12="hour12"
+          :resolve-next="resolveNext"
+          :resolve-previous="resolvePrevious"
+          @clip-change="onClipChange"
+          @time="playhead = $event"
+        />
 
-      <div class="xl:col-span-2">
-        <div v-if="timelineError" class="card text-sm text-danger">{{ timelineError }}</div>
-        <div v-else-if="!timeline" class="card animate-pulse text-sm text-muted">Loading timeline…</div>
-        <div v-else :class="{ 'opacity-60 transition-opacity': timelineLoading }">
-          <DayTimeline
-            :data="timeline"
-            :current-clip-id="currentClip?.id ?? null"
-            :playhead="playhead"
-            :hour12="hour12"
-            :show-thumbnails="ui?.timeline_show_thumbnails ?? true"
-            @seek="onSeek"
-          />
-          <p v-if="!daySummary.clips" class="mt-3 text-center text-sm text-muted">
-            No recordings on this day for the selected cameras.
-          </p>
+        <div class="shrink-0">
+          <div v-if="timelineError" class="card text-sm text-danger">{{ timelineError }}</div>
+          <div v-else-if="!timeline" class="card animate-pulse text-sm text-muted">Loading timeline…</div>
+          <div v-else :class="{ 'opacity-60 transition-opacity': timelineLoading }">
+            <DayTimeline
+              :data="timeline"
+              :current-clip-id="currentClip?.id ?? null"
+              :playhead="playhead"
+              :hour12="hour12"
+              :show-thumbnails="ui?.timeline_show_thumbnails ?? true"
+              @seek="onSeek"
+            />
+            <p v-if="!daySummary.clips" class="mt-3 text-center text-sm text-muted">
+              No recordings on this day for the selected cameras.
+            </p>
+          </div>
         </div>
       </div>
     </div>

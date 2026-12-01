@@ -92,6 +92,8 @@ class UISettings(BaseModel):
     time_format: Literal["24h", "12h"] = "24h"
     default_playback_rate: Literal[1, 2, 4, 8] = 1
     autoplay_next: bool = True
+    autoplay_next_day: bool = False
+    play_on_day_select: bool = False
     timeline_gap_merge_seconds: int = Field(5, ge=0)
     timeline_show_thumbnails: bool = True
 

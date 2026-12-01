@@ -95,6 +95,8 @@ export interface UISettings {
   time_format: '24h' | '12h'
   default_playback_rate: PlaybackRate
   autoplay_next: boolean
+  autoplay_next_day: boolean
+  play_on_day_select: boolean
   timeline_gap_merge_seconds: number
   timeline_show_thumbnails: boolean
 }

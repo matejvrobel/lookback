@@ -169,9 +169,6 @@ async function remove() {
       <FormRow label="Priority" input-id="camera-priority" help="Lower values are matched first when several cameras could claim a file.">
         <input id="camera-priority" v-model.number="form.priority" type="number" class="input w-32" />
       </FormRow>
-      <FormRow label="Sort order" input-id="camera-sort">
-        <input id="camera-sort" v-model.number="form.sort_order" type="number" class="input w-32" />
-      </FormRow>
       <FormRow label="Enabled">
         <ToggleSwitch v-model="form.enabled" />
       </FormRow>

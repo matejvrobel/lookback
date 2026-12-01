@@ -1,21 +1,22 @@
 <script setup lang="ts">
 import type Hls from 'hls.js'
 import { computed, onBeforeUnmount, onMounted, ref, watch, type ComponentPublicInstance } from 'vue'
-import { api, errorMessage, media } from '../../api/client'
+import { api, errorMessage } from '../../api/client'
 import type { PlayableClip, PlaybackInfo, PlaybackRate, PlayRequest } from '../../api/types'
 import { formatClock, formatDuration } from '../../utils/time'
 import AppIcon from '../ui/AppIcon.vue'
-import ToggleSwitch from '../ui/ToggleSwitch.vue'
+import DownloadMenu from './DownloadMenu.vue'
 
 const props = defineProps<{
   request: PlayRequest | null
   timeZone: string
   hour12: boolean
-  resolveNext: (clip: PlayableClip) => Promise<PlayableClip | null>
-  resolvePrevious: (clip: PlayableClip) => Promise<PlayableClip | null>
+  resolveNext: (clip: PlayableClip, automatic: boolean) => Promise<PlayableClip | null>
+  resolvePrevious: (clip: PlayableClip, automatic: boolean) => Promise<PlayableClip | null>
 }>()
 const emit = defineEmits<{ 'clip-change': [clip: PlayableClip]; time: [timestamp: number] }>()
 const autoplay = defineModel<boolean>('autoplay', { required: true })
+const autoplayDay = defineModel<boolean>('autoplayDay', { required: true })
 const rate = defineModel<PlaybackRate>('rate', { required: true })
 
 const RATES: PlaybackRate[] = [1, 2, 4, 8]
@@ -182,7 +183,7 @@ async function play(clip: PlayableClip, offset = 0, announce = false) {
 async function preloadNext(clip: PlayableClip) {
   const token = loadToken
   try {
-    const next = await props.resolveNext(clip)
+    const next = await props.resolveNext(clip, true)
     if (!next || token !== loadToken) return
     nextClip = next
     const standby = 1 - active.value
@@ -212,9 +213,11 @@ async function onEnded(index: number) {
   if (!autoplay.value) return
 
   const finished = current.value
-  const next = nextClip ?? (await props.resolveNext(finished).catch(() => null))
+  const next = nextClip ?? (await props.resolveNext(finished, true).catch(() => null))
   if (!next) {
-    message.value = 'End of recordings for this camera.'
+    message.value = autoplayDay.value
+      ? 'End of recordings for this camera.'
+      : "End of this day's recordings. Turn on the next-day toggle to keep going."
     return
   }
   const gap = next.start - finished.end
@@ -235,7 +238,7 @@ function onVideoError(index: number) {
 async function step(direction: 1 | -1) {
   if (!current.value) return
   const resolver = direction > 0 ? props.resolveNext : props.resolvePrevious
-  const target = await resolver(current.value).catch(() => null)
+  const target = await resolver(current.value, false).catch(() => null)
   if (target) await play(target, 0, true)
   else message.value = direction > 0 ? 'No later recording.' : 'No earlier recording.'
 }
@@ -249,12 +252,10 @@ function togglePlay() {
 
 watch(rate, () => videoEls.forEach((video) => video && applyRate(video)))
 
-watch(autoplay, (enabled) => {
-  if (!enabled) {
-    nextClip = null
-    preloadFor = null
-    release(1 - active.value)
-  }
+watch([autoplay, autoplayDay], () => {
+  nextClip = null
+  preloadFor = null
+  release(1 - active.value)
 })
 
 watch(
@@ -276,8 +277,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="card overflow-hidden p-0">
-    <div class="relative aspect-video w-full bg-black">
+  <div class="card flex flex-col p-0">
+    <div class="relative aspect-video w-full overflow-hidden rounded-t-md bg-black xl:aspect-auto xl:h-[56.25cqw] xl:min-h-0 xl:shrink">
+
       <video
         v-for="index in [0, 1]"
         :key="index"
@@ -319,7 +321,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2">
+    <div class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2">
       <div class="flex items-center gap-1">
         <button class="btn btn-ghost px-2" title="Previous clip" :disabled="!current" @click="step(-1)">
           <AppIcon name="skip-prev" />
@@ -344,14 +346,32 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <ToggleSwitch v-model="autoplay" label="Auto-play next" />
+      <div class="inline-flex items-center gap-1" role="group" aria-label="Auto-play">
+        <button
+          class="btn px-2"
+          :class="autoplay ? 'bg-accent-fill text-white hover:bg-accent-fill-hover' : 'btn-ghost'"
+          :aria-pressed="autoplay"
+          :title="autoplay ? 'Auto-play next clip: on' : 'Auto-play next clip: off'"
+          @click="autoplay = !autoplay"
+        >
+          <AppIcon name="autoplay" />
+        </button>
+        <button
+          class="btn px-2"
+          :class="autoplay && autoplayDay ? 'bg-accent-fill text-white hover:bg-accent-fill-hover' : 'btn-ghost'"
+          :aria-pressed="autoplayDay"
+          :disabled="!autoplay"
+          :title="autoplayDay ? 'Continue into the next day: on' : 'Continue into the next day: off'"
+          @click="autoplayDay = !autoplayDay"
+        >
+          <AppIcon name="calendar-next" />
+        </button>
+      </div>
 
       <div class="ml-auto flex min-w-0 items-center gap-3 text-sm">
         <span v-if="current" class="truncate text-muted">{{ current.label }}</span>
         <span v-if="method" class="badge bg-raised uppercase">{{ method }}</span>
-        <a v-if="current" :href="media.download(current.id)" class="btn btn-ghost px-2" title="Download clip">
-          <AppIcon name="download" />
-        </a>
+        <DownloadMenu v-if="current" :clip="current" :time-zone="timeZone" :hour12="hour12" :clock="clock" :rate="rate" />
       </div>
     </div>
   </div>

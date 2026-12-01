@@ -26,6 +26,15 @@ export const useCatalogStore = defineStore('catalog', () => {
     await load(true)
   }
 
+  async function reorderCameras(ids: number[]) {
+    const byId = cameraById.value
+    cameras.value = ids.map((id) => byId.get(id)).filter((camera): camera is Camera => camera !== undefined)
+    cameras.value = await api<Camera[]>('/cameras/reorder', {
+      method: 'POST',
+      body: JSON.stringify({ camera_ids: ids }),
+    })
+  }
+
   async function deleteCamera(id: number) {
     await api(`/cameras/${id}`, { method: 'DELETE' })
     await load(true)
@@ -44,5 +53,5 @@ export const useCatalogStore = defineStore('catalog', () => {
     await load(true)
   }
 
-  return { cameras, groups, loaded, cameraById, load, saveCamera, deleteCamera, saveGroup, deleteGroup }
+  return { cameras, groups, loaded, cameraById, load, saveCamera, reorderCameras, deleteCamera, saveGroup, deleteGroup }
 })

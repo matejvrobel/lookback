@@ -8,7 +8,7 @@ const emit = defineEmits<{ 'toggle-sidebar': [] }>()
 
 <template>
   <header class="z-30 flex h-14 shrink-0 items-center gap-3 bg-panel px-3 shadow-md sm:px-5">
-    <button class="btn btn-ghost px-2 lg:hidden" title="Toggle navigation" @click="emit('toggle-sidebar')">
+    <button class="btn btn-ghost px-2" title="Show or hide the menu" aria-label="Toggle navigation" @click="emit('toggle-sidebar')">
       <AppIcon name="menu" />
     </button>
     <RouterLink to="/" class="flex items-center gap-2.5">

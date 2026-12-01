@@ -66,6 +66,10 @@ class MatchTestResult(BaseModel):
     samples: list[str]
 
 
+class CameraOrder(BaseModel):
+    camera_ids: list[int]
+
+
 class FolderInfo(BaseModel):
     path: str
     depth: int

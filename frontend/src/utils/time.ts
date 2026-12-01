@@ -15,6 +15,11 @@ export function isoDateIn(timestamp: number, timeZone: string): string {
   )
 }
 
+export function localInputValue(timestamp: number, timeZone: string): string {
+  const time = formatter(`input:${timeZone}`, { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }, 'en-GB')
+  return `${isoDateIn(timestamp, timeZone)}T${time.format(new Date(timestamp * 1000))}`
+}
+
 export function todayIn(timeZone: string): string {
   return isoDateIn(Date.now() / 1000, timeZone)
 }
