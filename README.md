@@ -14,12 +14,12 @@ The UI follows the style of the *arr apps (Sonarr, Radarr): dark by default, sid
 
 - **Calendar and timeline.** Pick a day, see every camera as its own lane, zoom down to individual clips and hover to preview the exact frame.
 - **Cameras and groups.** A camera is a rule: a folder, a filename prefix or a regex. Show one camera, a group or all of them on the same time axis.
-- **Player.** 1×/2×/4×/8× speed, previous/next clip, download, and **auto-play next**: the next chunk is preloaded into a second video element and swapped in when the current one ends, so 1–2 minute chunks play as one continuous stream.
+- **Player.** 1Ă—/2Ă—/4Ă—/8Ă— speed, previous/next clip, download, and **auto-play next**: the next chunk is preloaded into a second video element and swapped in when the current one ends, so 1â€“2 minute chunks play as one continuous stream.
 - **Multi-view.** Switch the Calendar player to Multi-view to watch every camera of the current selection side by side, stacked, in an automatic grid or with one camera enlarged, all synced to the same moment on the shared timeline. Periods without recordings are skipped.
 - **Files.** Browse the recording folders like a simple file explorer, filter and sort, play or download any recording.
-- **Downloads.** The current recording, a whole day, or any date-time range of one camera joined into a single MP4, at 1× to 8× speed.
+- **Downloads.** The current recording, a whole day, or any date-time range of one camera joined into a single MP4, at 1Ă— to 8Ă— speed.
 - **Works with what you have.** Browser-compatible MP4 is served directly with HTTP Range (seekable). H.264 MKV is remuxed to MP4 on the fly. Anything else is transcoded to HLS with FFmpeg, optionally with VAAPI, Quick Sync or NVENC.
-- **Timestamps from filenames.** Built-in patterns cover common NVR naming (`20260826-103639.mp4`, `ch01_20240115143000.mkv`, `2024-01-15/001/dav/14/14.30.00-…`, Unix timestamps). You can add your own regexes.
+- **Timestamps from filenames.** Built-in patterns cover common NVR naming (`20260826-103639.mp4`, `ch01_20240115143000.mkv`, `2024-01-15/001/dav/14/14.30.00-â€¦`, Unix timestamps). You can add your own regexes.
 - **Scanner.** Periodic scans plus an optional file watcher. Unchanged files are skipped, files still being written are left for the next scan, and an offline share never wipes the index.
 - **No login.** Run it on your LAN or behind a reverse proxy that handles authentication (see [Security](#security)).
 
@@ -100,10 +100,10 @@ docker compose up -d
 
 ### First steps in the UI
 
-1. **Settings → General:** check the timezone. Times in filenames are read in this zone, and days on the calendar are split by it. It defaults to `TZ` from the environment.
-2. **Settings → Library:** the recording folder defaults to `/recordings`. Add more folders if you mount several.
-3. **Settings → Scanner → Scan Now.** Files are indexed even before any camera exists; they show up as "Unassigned" until a camera claims them. Thumbnails are generated in the background afterwards.
-4. **Settings → Cameras → Add Camera:**
+1. **Settings â†’ General:** check the timezone. Times in filenames are read in this zone, and days on the calendar are split by it. It defaults to `TZ` from the environment.
+2. **Settings â†’ Library:** the recording folder defaults to `/recordings`. Add more folders if you mount several.
+3. **Settings â†’ Scanner â†’ Scan Now.** Files are indexed even before any camera exists; they show up as "Unassigned" until a camera claims them. Thumbnails are generated in the background afterwards.
+4. **Settings â†’ Cameras â†’ Add Camera:**
    - One folder per camera (`/recordings/FrontDoor/...`): match by **Folder** and click **Browse** to pick the folder from the indexed ones.
    - Recordings directly in the recordings folder (a single camera, no sub-folders): match by **Folder** with `.`, or pick **Root folder** in **Browse**.
    - Files of all cameras in one folder with a prefix (`front_...`): match by **Filename prefix**.
@@ -130,17 +130,6 @@ For [Homepage](https://gethomepage.dev), add Lookback to `services.yaml`:
         siteMonitor: http://192.168.1.10:8765/api/system/health
 ```
 
-Or let Homepage discover it from Docker labels by adding this to the `lookback` service in the compose file:
-
-```yaml
-    labels:
-      homepage.group: Cameras
-      homepage.name: Lookback
-      homepage.icon: http://192.168.1.10:8765/icon-512.png
-      homepage.href: http://192.168.1.10:8765
-      homepage.description: Camera recordings
-```
-
 ## Configuration
 
 ### Environment variables
@@ -160,14 +149,14 @@ Everything else (paths, scan interval, cameras, groups, FFmpeg, thumbnails, UI) 
 | Path | Description |
 |---|---|
 | `/config` | SQLite database (`lookback.db`) with the index and all settings. Back this up. |
-| `/cache` | Thumbnails, remuxed MP4s and HLS segments. Safe to delete; the size limit is set in **Settings → Playback**. |
+| `/cache` | Thumbnails, remuxed MP4s and HLS segments. Safe to delete; the size limit is set in **Settings â†’ Playback**. |
 | `/recordings` | Your recordings, mounted read-only. |
 
 ### Timestamps
 
 The start time of a clip is taken from, in order:
 
-1. the filename or path, using the patterns in **Settings → Library** (plus an optional per-camera regex),
+1. the filename or path, using the patterns in **Settings â†’ Library** (plus an optional per-camera regex),
 2. the `creation_time` metadata in the file,
 3. the file's modification time minus its duration.
 
@@ -184,7 +173,7 @@ Changing the timezone or the patterns re-indexes the library.
 Only recordings whose video codec the browser cannot play are transcoded. H.264 video in MP4 or MKV is never re-encoded.
 
 1. Uncomment `devices: - /dev/dri:/dev/dri` in the compose file. The container picks up the render group of the device automatically.
-2. In **Settings → Playback → Hardware acceleration** choose VAAPI or Quick Sync.
+2. In **Settings â†’ Playback â†’ Hardware acceleration** choose VAAPI or Quick Sync.
 
 The image ships Debian's FFmpeg. NVENC additionally requires the NVIDIA Container Toolkit and a GPU reservation in the compose file.
 
@@ -194,43 +183,28 @@ Lookback has **no authentication**. Do not expose it to the internet directly. K
 
 ## Development
 
-Backend (Python 3.11+, FFmpeg on `PATH`):
+Everything runs through [uv](https://docs.astral.sh/uv/) from the repository root. You only need uv and FFmpeg on `PATH`: `uv sync` also installs Node.js 22 into `.venv`.
 
 ```bash
-cd backend
+uv sync
 ```
 
 ```bash
-python -m venv .venv
+uv run app
 ```
 
-```bash
-source .venv/bin/activate
-```
+`uv run app` starts the backend on `http://127.0.0.1:8765` and the Vite dev server on `http://localhost:5173`, both with auto-reload. Open the UI on port 5173: changes in `frontend/src` show up immediately and Vite proxies `/api` to the backend. npm packages are installed on the first run. Ctrl+C stops both.
 
-```bash
-pip install -r requirements.txt
-```
+The app keeps its data in `dev/config` and `dev/cache` and reads recordings from `recordings/`. Any `LOOKBACK_*` variable set in the environment overrides these paths.
 
-```bash
-LOOKBACK_CONFIG_DIR=../dev/config LOOKBACK_CACHE_DIR=../dev/cache LOOKBACK_MEDIA_DIR=../recordings uvicorn app.main:app --reload --port 8765
-```
+| Command | What it does |
+|---|---|
+| `uv run app` | Backend + Vite dev server with hot reload |
+| `uv run app --no-frontend` | Backend only (serves `frontend/dist` if it was built) |
+| `uv run app build` | Build the frontend into `frontend/dist`, served by the backend on port 8765 (`--install` reinstalls npm packages) |
+| `uv run app --port 8800 --host 0.0.0.0 --no-reload` | Backend options |
 
 The API docs are at `http://localhost:8765/api/docs`.
-
-Frontend (Node 22), in a second terminal. Vite proxies `/api` to the backend on port 8765:
-
-```bash
-cd frontend
-```
-
-```bash
-npm ci
-```
-
-```bash
-npm run dev
-```
 
 Build the image locally:
 
@@ -241,7 +215,9 @@ docker build -t lookback:dev .
 ### Project layout
 
 ```
+pyproject.toml  Python project, dependencies and the `app` command (uv)
 backend/app/
+  cli.py        `uv run app` (backend + Vite) and `uv run app build`
   api/          FastAPI routers (settings, cameras, groups, timeline, recordings, playback)
   models/       SQLAlchemy models (cameras, groups, recordings, settings)
   schemas/      Pydantic schemas, including all settings with their defaults

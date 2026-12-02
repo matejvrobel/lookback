@@ -1,0 +1,30 @@
+[project]
+name = "lookback"
+version = "0.1.0"
+description = "Self-hosted archive viewer for NVR and security camera recordings"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.3,<1",
+    "uvicorn[standard]>=0.32",
+    "sqlalchemy[asyncio]>=2.0.36,<2.1",
+    "aiosqlite>=0.20",
+    "pydantic>=2.9,<3",
+    "pydantic-settings>=2.6",
+    "watchfiles>=0.24",
+    "tzdata",
+]
+
+[project.scripts]
+app = "app.cli:main"
+[dependency-groups]
+# Node.js and npm inside .venv, so `uv run build` works without a system-wide Node install.
+dev = ["nodejs-wheel>=22,<23"]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.11"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "app"
+module-root = "backend"

@@ -9,7 +9,8 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      '/api': 'http://localhost:8765',
+      // `uv run app --port N` passes the backend address here.
+      '/api': process.env.LOOKBACK_API_URL ?? 'http://localhost:8765',
     },
   },
 })
