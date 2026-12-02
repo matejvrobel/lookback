@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch, type CSSProperties } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { PlaybackRate, TimelineClip, TimelineLane } from '../../api/types'
-import { anyClipAt, clipAt, firstClipStart, nextClipStart } from '../../utils/clips'
-import { formatClock } from '../../utils/time'
+import { useFullscreen } from '../../composables/useFullscreen'
+import { anyClipAt, clipAt, firstClipStart, nextClipStart, previousClipStart } from '../../utils/clips'
+import { formatClock, formatDuration } from '../../utils/time'
+import DownloadMenu from '../playback/DownloadMenu.vue'
+import type { MultiDownload } from '../playback/download'
+import PlayerBar from '../playback/PlayerBar.vue'
 import AppIcon from '../ui/AppIcon.vue'
+import LayoutMenu from './LayoutMenu.vue'
+import { LAYOUTS, gridStyle, tileStyle, type Layout } from './layouts'
 import SyncTile from './SyncTile.vue'
-
-type Layout = 'auto' | 'row' | 'column' | 'focus'
 
 const props = defineProps<{
   lanes: TimelineLane[]
@@ -15,26 +19,29 @@ const props = defineProps<{
   timeZone: string
   hour12: boolean
 }>()
-const emit = defineEmits<{ time: [timestamp: number | null] }>()
+const emit = defineEmits<{
+  time: [timestamp: number | null]
+  /** Asks the page to open the next or previous day that has recordings and continue there. */
+  'change-day': [direction: 1 | -1, automatic: boolean]
+}>()
 const rate = defineModel<PlaybackRate>('rate', { required: true })
+const autoplay = defineModel<boolean>('autoplay', { required: true })
+const autoplayDay = defineModel<boolean>('autoplayDay', { required: true })
 
 const STORAGE_KEY = 'lookback.multiview'
 const TICK_MS = 200
-const RATES: PlaybackRate[] = [1, 2, 4, 8]
-const LAYOUTS: { value: Layout; label: string }[] = [
-  { value: 'auto', label: 'Grid' },
-  { value: 'row', label: 'Side by side' },
-  { value: 'column', label: 'Stacked' },
-  { value: 'focus', label: 'One large' },
-]
+const GAP_NOTICE_SECONDS = 5
+const MESSAGE_MS = 6000
 
-const wideQuery = window.matchMedia('(min-width: 1280px)')
-const wide = ref(wideQuery.matches)
+const card = ref<HTMLElement | null>(null)
+const fullscreen = useFullscreen(card)
 const layout = ref<Layout>('auto')
 const focusedId = ref<number | null>(null)
 const time = ref<number | null>(null)
 const playing = ref(false)
+const message = ref<string | null>(null)
 let timer: number | undefined
+let messageTimer: number | undefined
 let lastTick = 0
 
 const tiles = computed(() => {
@@ -43,28 +50,20 @@ const tiles = computed(() => {
   return focused ? [focused, ...props.lanes.filter((lane) => lane !== focused)] : props.lanes
 })
 const clockLabel = computed(() => (time.value === null ? '--:--:--' : formatClock(time.value, props.timeZone, props.hour12, true)))
-
-const gridStyle = computed<CSSProperties>(() => {
-  const count = Math.max(1, tiles.value.length)
-  if (!wide.value) return {}
-  if (layout.value === 'row') return { gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))`, gridTemplateRows: 'minmax(0, 1fr)' }
-  if (layout.value === 'column') return { gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: `repeat(${count}, minmax(0, 1fr))` }
-  if (layout.value === 'focus' && count > 1) {
-    return { gridTemplateColumns: 'minmax(0, 3fr) minmax(0, 1fr)', gridTemplateRows: `repeat(${count - 1}, minmax(0, 1fr))` }
-  }
-  const columns = Math.ceil(Math.sqrt(count))
+const layoutLabel = computed(() => LAYOUTS.find((option) => option.value === layout.value)?.label ?? 'Grid')
+const cameraLabel = computed(() => (props.lanes.length === 1 ? '1 camera' : `${props.lanes.length} cameras`))
+const download = computed<MultiDownload>(() => {
+  const now = time.value
+  const covering = now === null ? [] : props.lanes.map((lane) => clipAt(lane.clips, now)).filter((clip) => clip !== null)
   return {
-    gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-    gridTemplateRows: `repeat(${Math.ceil(count / columns)}, minmax(0, 1fr))`,
+    cameraIds: tiles.value.map((lane) => lane.camera_id).filter((id): id is number => id !== null),
+    layout: tiles.value.length > 1 ? layout.value : 'auto',
+    layoutLabel: layoutLabel.value,
+    span: covering.length
+      ? { start: Math.min(...covering.map((clip) => clip.start)), end: Math.max(...covering.map((clip) => clip.end)) }
+      : null,
   }
 })
-
-function tileStyle(index: number): CSSProperties {
-  if (wide.value && layout.value === 'focus' && index === 0 && tiles.value.length > 1) {
-    return { gridRow: `1 / span ${tiles.value.length - 1}` }
-  }
-  return {}
-}
 
 function persist() {
   try {
@@ -84,6 +83,12 @@ function restore() {
   }
 }
 
+function notify(text: string | null) {
+  window.clearTimeout(messageTimer)
+  message.value = text
+  if (text) messageTimer = window.setTimeout(() => (message.value = null), MESSAGE_MS)
+}
+
 function toggleFocus(lane: TimelineLane) {
   if (layout.value === 'focus' && focusedId.value === lane.camera_id) {
     layout.value = 'auto'
@@ -97,43 +102,94 @@ function clampToDay(value: number): number {
   return Math.min(Math.max(value, props.dayStart), props.dayEnd - 0.001)
 }
 
+function reachDayEnd() {
+  playing.value = false
+  if (autoplay.value && autoplayDay.value) {
+    emit('change-day', 1, true)
+    return
+  }
+  notify(
+    autoplay.value
+      ? "End of this day's recordings. Turn on the next-day toggle to keep going."
+      : 'End of the recordings at this time.',
+  )
+}
+
 function tick() {
   const now = performance.now()
   const elapsed = (now - lastTick) / 1000
   lastTick = now
   if (time.value === null) return
-  let next = time.value + elapsed * rate.value
+  const previous = time.value
+  let next = previous + elapsed * rate.value
   if (!anyClipAt(props.lanes, next)) {
-    const upcoming = nextClipStart(props.lanes, next)
-    if (upcoming === null) {
+    // Without auto-play the cameras stop where their recordings end, like a single clip does.
+    if (!autoplay.value && anyClipAt(props.lanes, previous)) {
       playing.value = false
+      time.value = Math.min(next, props.dayEnd - 0.001)
+      notify(nextClipStart(props.lanes, next) === null ? null : 'End of the recordings. Press play to skip to the next ones.')
       return
     }
+    const upcoming = nextClipStart(props.lanes, next)
+    if (upcoming === null || upcoming >= props.dayEnd) {
+      reachDayEnd()
+      return
+    }
+    if (upcoming - next > GAP_NOTICE_SECONDS) notify(`Skipped ${formatDuration(upcoming - next)} without recordings.`)
     next = upcoming
   }
   if (next >= props.dayEnd) {
-    playing.value = false
-    next = props.dayEnd - 0.001
+    time.value = props.dayEnd - 0.001
+    reachDayEnd()
+    return
   }
   time.value = next
 }
 
 function seek(timestamp: number) {
+  notify(null)
   time.value = clampToDay(timestamp)
 }
 
 function start(timestamp: number | null, play: boolean) {
+  notify(null)
   time.value = timestamp === null ? (firstClipStart(props.lanes) ?? props.dayStart) : clampToDay(timestamp)
   playing.value = play
 }
 
 function togglePlay() {
-  if (time.value === null) start(null, false)
-  playing.value = !playing.value
+  if (playing.value) {
+    playing.value = false
+    return
+  }
+  notify(null)
+  if (time.value === null) {
+    start(null, true)
+    return
+  }
+  if (!anyClipAt(props.lanes, time.value)) {
+    const upcoming = nextClipStart(props.lanes, time.value)
+    if (upcoming === null) {
+      start(null, true)
+      return
+    }
+    time.value = upcoming
+  }
+  playing.value = true
 }
 
 function jump(seconds: number) {
-  if (time.value !== null) time.value = clampToDay(time.value + seconds)
+  if (time.value !== null) seek(time.value + seconds)
+}
+
+function step(direction: 1 | -1) {
+  const now = time.value ?? props.dayStart
+  const target = direction > 0 ? nextClipStart(props.lanes, now + 0.5) : previousClipStart(props.lanes, now - 1.5)
+  if (target === null) {
+    emit('change-day', direction, false)
+    return
+  }
+  start(target, true)
 }
 
 function clipAtTime(): { lane: TimelineLane; clip: TimelineClip; offset: number } | null {
@@ -143,10 +199,6 @@ function clipAtTime(): { lane: TimelineLane; clip: TimelineClip; offset: number 
     if (clip) return { lane, clip, offset: time.value - clip.start }
   }
   return null
-}
-
-function onWideChange(event: MediaQueryListEvent) {
-  wide.value = event.matches
 }
 
 watch(playing, (value) => {
@@ -165,74 +217,73 @@ watch(
 )
 watch([layout, focusedId], persist)
 
-onMounted(() => {
-  restore()
-  wideQuery.addEventListener('change', onWideChange)
-})
+onMounted(restore)
 
 onBeforeUnmount(() => {
   window.clearInterval(timer)
-  wideQuery.removeEventListener('change', onWideChange)
+  window.clearTimeout(messageTimer)
 })
 
-defineExpose({ seek, start, clipAtTime, isPlaying: () => playing.value })
+defineExpose({ seek, start, clipAtTime, notify, isPlaying: () => playing.value })
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-col gap-2">
-    <div v-if="!lanes.length" class="card flex aspect-video items-center justify-center text-sm text-muted">
-      No cameras match the current filter.
-    </div>
-    <div v-else class="grid gap-2 xl:min-h-0 xl:flex-1" :class="wide ? '' : 'grid-cols-1 sm:grid-cols-2'" :style="gridStyle">
-      <SyncTile
-        v-for="(lane, index) in tiles"
-        :key="lane.camera_id ?? 'unassigned'"
-        :class="wide ? '' : 'aspect-video'"
-        :style="tileStyle(index)"
-        :lane="lane"
-        :time="time"
-        :playing="playing"
-        :rate="rate"
-        :focused="layout === 'focus' && focusedId === lane.camera_id"
-        @focus="toggleFocus(lane)"
-      />
+  <div ref="card" class="player-card card flex flex-col p-0">
+    <div class="player-frame relative aspect-video w-full overflow-hidden rounded-t-md bg-black xl:aspect-auto xl:h-[56.25cqw] xl:min-h-0 xl:shrink">
+      <div
+        v-if="!lanes.length"
+        class="absolute inset-0 flex flex-col items-center justify-center gap-2 text-center text-sm text-zinc-400"
+      >
+        <AppIcon name="grid" :size="40" />
+        No cameras match the current filter.
+      </div>
+      <div v-else class="absolute inset-0 grid gap-1" :style="gridStyle(layout, tiles.length)">
+        <SyncTile
+          v-for="(lane, index) in tiles"
+          :key="lane.camera_id ?? 'unassigned'"
+          :style="tileStyle(layout, index, tiles.length)"
+          :lane="lane"
+          :time="time"
+          :playing="playing"
+          :rate="rate"
+          :focused="layout === 'focus' && focusedId === lane.camera_id"
+          @focus="toggleFocus(lane)"
+        />
+      </div>
+
+      <div class="pointer-events-none absolute top-3 left-1/2 flex max-w-[90%] -translate-x-1/2 flex-col items-center gap-2">
+        <span v-if="time !== null" class="rounded bg-black/60 px-2 py-1 font-mono text-sm text-white tabular-nums">
+          {{ clockLabel }}
+        </span>
+        <span v-if="message" class="rounded bg-black/70 px-3 py-1.5 text-center text-sm text-white shadow">{{ message }}</span>
+      </div>
     </div>
 
-    <div class="card flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2">
-      <div class="flex items-center gap-1">
-        <button class="btn btn-ghost px-2 text-xs" title="Back 1 minute" @click="jump(-60)">−1m</button>
-        <button class="btn btn-ghost px-2 text-xs" title="Back 10 seconds" @click="jump(-10)">−10s</button>
-        <button class="btn btn-ghost px-2" :title="playing ? 'Pause' : 'Play'" :disabled="!lanes.length" @click="togglePlay">
-          <AppIcon :name="playing ? 'pause' : 'play'" />
-        </button>
-        <button class="btn btn-ghost px-2 text-xs" title="Forward 10 seconds" @click="jump(10)">+10s</button>
-        <button class="btn btn-ghost px-2 text-xs" title="Forward 1 minute" @click="jump(60)">+1m</button>
-      </div>
-      <div class="inline-flex overflow-hidden rounded border border-line" role="group" aria-label="Playback speed">
-        <button
-          v-for="value in RATES"
-          :key="value"
-          class="px-2.5 py-1 text-sm tabular-nums"
-          :class="rate === value ? 'bg-accent-fill text-white' : 'bg-canvas text-muted hover:text-fg'"
-          :aria-pressed="rate === value"
-          @click="rate = value"
-        >
-          {{ value }}×
-        </button>
-      </div>
-      <span class="font-mono text-sm tabular-nums">{{ clockLabel }}</span>
-      <div class="ml-auto hidden overflow-hidden rounded border border-line xl:inline-flex" role="group" aria-label="Layout">
-        <button
-          v-for="option in LAYOUTS"
-          :key="option.value"
-          class="px-2.5 py-1 text-xs"
-          :class="layout === option.value ? 'bg-accent-fill text-white' : 'bg-canvas text-muted hover:text-fg'"
-          :aria-pressed="layout === option.value"
-          @click="layout = option.value"
-        >
-          {{ option.label }}
-        </button>
-      </div>
-    </div>
+    <PlayerBar
+      v-model:rate="rate"
+      v-model:autoplay="autoplay"
+      v-model:autoplay-day="autoplayDay"
+      :disabled="!lanes.length"
+      :playing="playing"
+      :fullscreen="fullscreen.active.value"
+      :label="lanes.length ? cameraLabel : null"
+      @prev="step(-1)"
+      @next="step(1)"
+      @toggle="togglePlay"
+      @jump="jump"
+      @fullscreen="fullscreen.toggle"
+    >
+      <LayoutMenu v-if="lanes.length > 1" v-model="layout" />
+      <DownloadMenu
+        v-if="download.cameraIds.length"
+        :multi="download"
+        :time-zone="timeZone"
+        :hour12="hour12"
+        :clock="time"
+        :anchor="firstClipStart(lanes) ?? dayStart"
+        :rate="rate"
+      />
+      <template #view><slot name="view" /></template>
+    </PlayerBar>
   </div>
 </template>

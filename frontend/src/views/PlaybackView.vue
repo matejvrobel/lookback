@@ -19,11 +19,12 @@ import DayTimeline from '../components/playback/DayTimeline.vue'
 import MonthCalendar from '../components/playback/MonthCalendar.vue'
 import SourceSelector from '../components/playback/SourceSelector.vue'
 import VideoPlayer from '../components/playback/VideoPlayer.vue'
+import ViewToggle from '../components/playback/ViewToggle.vue'
 import AppIcon from '../components/ui/AppIcon.vue'
 import PageToolbar from '../components/ui/PageToolbar.vue'
 import { useCatalogStore } from '../stores/catalog'
 import { useSettingsStore } from '../stores/settings'
-import { firstClipStart } from '../utils/clips'
+import { clipAt, firstClipStart, lastClipStart } from '../utils/clips'
 import { formatDateLong, formatDuration, isoDateIn, shiftDate, todayIn } from '../utils/time'
 
 const MULTI_KEY = 'lookback.calendar-multiview'
@@ -58,6 +59,7 @@ let timelineToken = 0
 let calendarToken = 0
 let startDayWhenLoaded = false
 let sourceChanged = false
+let multiStartWhenLoaded: 'first' | 'last' | null = null
 
 const ui = computed(() => settingsStore.settings?.ui)
 const timeZone = computed(() => timeline.value?.timezone ?? settingsStore.settings?.general.timezone ?? 'UTC')
@@ -88,8 +90,9 @@ function saveMulti(value: boolean) {
   }
 }
 
-async function toggleMulti() {
-  if (!multi.value) {
+async function setMulti(value: boolean) {
+  if (value === multi.value) return
+  if (value) {
     const resumeAt = currentClip.value ? playhead.value : null
     multi.value = true
     saveMulti(true)
@@ -171,7 +174,14 @@ async function loadTimeline() {
         sourceChanged = false
         stopIfCameraHidden()
       }
-      if (startDayWhenLoaded) {
+      if (multiStartWhenLoaded && multi.value) {
+        const edge = multiStartWhenLoaded
+        multiStartWhenLoaded = null
+        startDayWhenLoaded = false
+        await nextTick()
+        const lanes = multiLanes.value
+        multiRef.value?.start(edge === 'first' ? firstClipStart(lanes) : lastClipStart(lanes), true)
+      } else if (startDayWhenLoaded) {
         startDayWhenLoaded = false
         await nextTick()
         startDay(data)
@@ -249,6 +259,27 @@ function onClipChange(clip: PlayableClip) {
   if (day && (clip.start >= day.day_end || clip.end <= day.day_start)) selectDate(isoDateIn(clip.start, timeZone.value))
 }
 
+async function onMultiChangeDay(direction: 1 | -1) {
+  const cameraIds = multiLanes.value.map((lane) => lane.camera_id).filter((id): id is number => id !== null)
+  if (!cameraIds.length || !selectedDate.value) return
+  const range =
+    direction > 0
+      ? { start: shiftDate(selectedDate.value, 1), end: shiftDate(selectedDate.value, 366) }
+      : { start: shiftDate(selectedDate.value, -366), end: shiftDate(selectedDate.value, -1) }
+  try {
+    const days = await api<string[]>(`/calendar/days${buildQuery({ ...range, camera_ids: cameraIds })}`)
+    const target = direction > 0 ? days[0] : days[days.length - 1]
+    if (!target) {
+      multiRef.value?.notify(direction > 0 ? 'No later recordings.' : 'No earlier recordings.')
+      return
+    }
+    multiStartWhenLoaded = direction > 0 ? 'first' : 'last'
+    selectDate(target)
+  } catch (error) {
+    multiRef.value?.notify(errorMessage(error))
+  }
+}
+
 function onNavigateMonth(year: number, month: number) {
   viewYear.value = year
   viewMonth.value = month
@@ -311,16 +342,6 @@ onMounted(async () => {
           Today
         </button>
       </div>
-      <button
-        class="btn px-2.5"
-        :class="multi ? 'bg-accent-fill text-white hover:bg-accent-fill-hover' : 'btn-ghost'"
-        :aria-pressed="multi"
-        title="Multi-view: play all cameras of the current selection side by side"
-        @click="toggleMulti"
-      >
-        <AppIcon name="grid" />
-        <span class="hidden sm:inline">Multi-view</span>
-      </button>
       <template #right>
         <span v-if="timeline" class="text-sm text-muted">
           {{ daySummary.clips }} clips · {{ daySummary.cameras }} camera(s) · {{ formatDuration(daySummary.seconds) }}
@@ -346,7 +367,21 @@ onMounted(async () => {
           @select="pickDate"
           @navigate="onNavigateMonth"
         />
-        <div v-if="currentClip && !multi" class="card p-4 text-sm">
+        <div v-if="multi && multiLanes.length" class="card p-4 text-sm">
+          <p class="mb-2 text-xs text-muted uppercase">Multi-view</p>
+          <ul class="space-y-1">
+            <li
+              v-for="lane in multiLanes"
+              :key="lane.camera_id ?? 'unassigned'"
+              class="flex items-center gap-2"
+              :class="multiTime !== null && clipAt(lane.clips, multiTime) ? '' : 'text-muted'"
+            >
+              <span class="h-2 w-2 shrink-0 rounded-full" :style="{ background: lane.color }" />
+              <span class="truncate">{{ lane.name }}</span>
+            </li>
+          </ul>
+        </div>
+        <div v-else-if="currentClip && !multi" class="card p-4 text-sm">
           <p class="mb-1 text-xs text-muted uppercase">Now playing</p>
           <p class="font-medium">{{ currentClip.label }}</p>
           <p class="text-muted">Clip #{{ currentClip.id }} · {{ formatDuration(currentClip.end - currentClip.start) }}</p>
@@ -359,14 +394,22 @@ onMounted(async () => {
             v-if="timeline"
             ref="multiRef"
             v-model:rate="rate"
-            class="xl:min-h-64 xl:flex-1"
+            v-model:autoplay="autoplay"
+            v-model:autoplay-day="autoplayDay"
+            class="xl:min-h-64"
             :lanes="multiLanes"
             :day-start="timeline.day_start"
             :day-end="timeline.day_end"
             :time-zone="timeZone"
             :hour12="hour12"
             @time="multiTime = $event"
-          />
+            @change-day="onMultiChangeDay"
+          >
+            <template #view><ViewToggle :model-value="true" @update:model-value="setMulti" /></template>
+          </MultiPlayer>
+          <div v-else class="card p-0 xl:min-h-64">
+            <div class="aspect-video w-full animate-pulse rounded-md bg-black xl:aspect-auto xl:h-[56.25cqw]" />
+          </div>
         </template>
         <VideoPlayer
           v-else
@@ -382,7 +425,9 @@ onMounted(async () => {
           :resolve-previous="resolvePrevious"
           @clip-change="onClipChange"
           @time="playhead = $event"
-        />
+        >
+          <template #view><ViewToggle :model-value="false" @update:model-value="setMulti" /></template>
+        </VideoPlayer>
 
         <div class="shrink-0">
           <div v-if="timelineError" class="card text-sm text-danger">{{ timelineError }}</div>

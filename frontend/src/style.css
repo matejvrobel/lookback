@@ -94,3 +94,15 @@ body {
     @apply inline-flex items-center rounded px-1.5 py-0.5 text-xs font-medium;
   }
 }
+
+/* Full screen shows the whole player card: the picture grows and the controls stay below it. */
+.player-card:fullscreen {
+  border-radius: 0;
+}
+.player-card:fullscreen > .player-frame {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  aspect-ratio: auto;
+  border-radius: 0;
+}

@@ -3,9 +3,11 @@ import type Hls from 'hls.js'
 import { computed, onBeforeUnmount, onMounted, ref, watch, type ComponentPublicInstance } from 'vue'
 import { api, errorMessage } from '../../api/client'
 import type { PlayableClip, PlaybackInfo, PlaybackRate, PlayRequest } from '../../api/types'
+import { useFullscreen } from '../../composables/useFullscreen'
 import { formatClock, formatDuration } from '../../utils/time'
 import AppIcon from '../ui/AppIcon.vue'
 import DownloadMenu from './DownloadMenu.vue'
+import PlayerBar from './PlayerBar.vue'
 
 const props = defineProps<{
   request: PlayRequest | null
@@ -19,7 +21,6 @@ const autoplay = defineModel<boolean>('autoplay', { required: true })
 const autoplayDay = defineModel<boolean>('autoplayDay', { required: true })
 const rate = defineModel<PlaybackRate>('rate', { required: true })
 
-const RATES: PlaybackRate[] = [1, 2, 4, 8]
 const PRELOAD_WALL_SECONDS = 20
 const GAP_NOTICE_SECONDS = 5
 const METADATA_TIMEOUT_MS = 60000
@@ -45,6 +46,8 @@ const clock = ref<number | null>(null)
 let loadToken = 0
 let preloadFor: number | null = null
 let nextClip: PlayableClip | null = null
+const card = ref<HTMLElement | null>(null)
+const fullscreen = useFullscreen(card)
 
 const clockLabel = computed(() => (clock.value === null ? '--:--:--' : formatClock(clock.value, props.timeZone, props.hour12, true)))
 
@@ -250,6 +253,13 @@ function togglePlay() {
   else video.pause()
 }
 
+function jump(seconds: number) {
+  if (!current.value) return
+  const video = videoEl(active.value)
+  const limit = Number.isFinite(video.duration) ? video.duration - 0.25 : Infinity
+  video.currentTime = Math.min(Math.max(0, video.currentTime + seconds), limit)
+}
+
 watch(rate, () => videoEls.forEach((video) => video && applyRate(video)))
 
 watch([autoplay, autoplayDay], () => {
@@ -288,8 +298,8 @@ defineExpose({ stop })
 </script>
 
 <template>
-  <div class="card flex flex-col p-0">
-    <div class="relative aspect-video w-full overflow-hidden rounded-t-md bg-black xl:aspect-auto xl:h-[56.25cqw] xl:min-h-0 xl:shrink">
+  <div ref="card" class="player-card card flex flex-col p-0">
+    <div class="player-frame relative aspect-video w-full overflow-hidden rounded-t-md bg-black xl:aspect-auto xl:h-[56.25cqw] xl:min-h-0 xl:shrink">
 
       <video
         v-for="index in [0, 1]"
@@ -332,58 +342,31 @@ defineExpose({ stop })
       </div>
     </div>
 
-    <div class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2">
-      <div class="flex items-center gap-1">
-        <button class="btn btn-ghost px-2" title="Previous clip" :disabled="!current" @click="step(-1)">
-          <AppIcon name="skip-prev" />
-        </button>
-        <button class="btn btn-ghost px-2" :title="status === 'playing' ? 'Pause' : 'Play'" :disabled="!current" @click="togglePlay">
-          <AppIcon :name="status === 'playing' ? 'pause' : 'play'" />
-        </button>
-        <button class="btn btn-ghost px-2" title="Next clip" :disabled="!current" @click="step(1)">
-          <AppIcon name="skip-next" />
-        </button>
-      </div>
-
-      <div class="inline-flex overflow-hidden rounded border border-line" role="group" aria-label="Playback speed">
-        <button
-          v-for="value in RATES"
-          :key="value"
-          class="px-2.5 py-1 text-sm tabular-nums transition-colors"
-          :class="rate === value ? 'bg-accent-fill text-white' : 'bg-canvas text-muted hover:text-fg'"
-          @click="rate = value"
-        >
-          {{ value }}×
-        </button>
-      </div>
-
-      <div class="inline-flex items-center gap-1" role="group" aria-label="Auto-play">
-        <button
-          class="btn px-2"
-          :class="autoplay ? 'bg-accent-fill text-white hover:bg-accent-fill-hover' : 'btn-ghost'"
-          :aria-pressed="autoplay"
-          :title="autoplay ? 'Auto-play next clip: on' : 'Auto-play next clip: off'"
-          @click="autoplay = !autoplay"
-        >
-          <AppIcon name="autoplay" />
-        </button>
-        <button
-          class="btn px-2"
-          :class="autoplay && autoplayDay ? 'bg-accent-fill text-white hover:bg-accent-fill-hover' : 'btn-ghost'"
-          :aria-pressed="autoplayDay"
-          :disabled="!autoplay"
-          :title="autoplayDay ? 'Continue into the next day: on' : 'Continue into the next day: off'"
-          @click="autoplayDay = !autoplayDay"
-        >
-          <AppIcon name="calendar-next" />
-        </button>
-      </div>
-
-      <div class="ml-auto flex min-w-0 items-center gap-3 text-sm">
-        <span v-if="current" class="truncate text-muted">{{ current.label }}</span>
-        <span v-if="method" class="badge bg-raised uppercase">{{ method }}</span>
-        <DownloadMenu v-if="current" :clip="current" :time-zone="timeZone" :hour12="hour12" :clock="clock" :rate="rate" />
-      </div>
-    </div>
+    <PlayerBar
+      v-model:rate="rate"
+      v-model:autoplay="autoplay"
+      v-model:autoplay-day="autoplayDay"
+      :disabled="!current"
+      :playing="status === 'playing'"
+      :fullscreen="fullscreen.active.value"
+      :label="current?.label"
+      :badge="method"
+      @prev="step(-1)"
+      @next="step(1)"
+      @toggle="togglePlay"
+      @jump="jump"
+      @fullscreen="fullscreen.toggle"
+    >
+      <DownloadMenu
+        v-if="current"
+        :clip="current"
+        :time-zone="timeZone"
+        :hour12="hour12"
+        :clock="clock"
+        :anchor="current.start"
+        :rate="rate"
+      />
+      <template v-if="$slots.view" #view><slot name="view" /></template>
+    </PlayerBar>
   </div>
 </template>
