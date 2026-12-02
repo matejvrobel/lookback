@@ -1,48 +1,86 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { media } from '../../api/client'
 import type { PlayableClip, PlaybackRate } from '../../api/types'
-import { formatDuration, isoDateIn, localInputValue } from '../../utils/time'
+import { usePopover } from '../../composables/usePopover'
+import { formatClock, formatDuration, isoDateIn, localInputValue } from '../../utils/time'
 import AppIcon from '../ui/AppIcon.vue'
+import type { MultiDownload } from './download'
 
 const props = defineProps<{
-  clip: PlayableClip
   timeZone: string
   hour12: boolean
   clock: number | null
+  /** Moment used for "Whole day" and the custom range when nothing is playing. */
+  anchor: number
   rate: PlaybackRate
+  clip?: PlayableClip | null
+  multi?: MultiDownload | null
 }>()
 
 const RATES: PlaybackRate[] = [1, 2, 4, 8]
 const CUSTOM_DEFAULT_MINUTES = 15
 
 const root = ref<HTMLElement | null>(null)
-const open = ref(false)
+const open = usePopover(root)
 const custom = ref(false)
 const speed = ref<PlaybackRate>(1)
 const from = ref('')
 const to = ref('')
 const error = ref<string | null>(null)
 
-const moment = computed(() => props.clock ?? props.clip.start)
+const moment = computed(() => props.clock ?? props.anchor)
 const date = computed(() => isoDateIn(moment.value, props.timeZone))
-const cameraParams = computed(() =>
-  props.clip.cameraId === null ? { unassigned: true } : { camera_id: props.clip.cameraId },
-)
-const speedParams = computed(() => (speed.value > 1 ? { speed: speed.value } : {}))
 const dayLabel = computed(() =>
   new Intl.DateTimeFormat(undefined, { timeZone: 'UTC', day: 'numeric', month: 'numeric', year: 'numeric' }).format(
     new Date(`${date.value}T00:00:00Z`),
   ),
 )
-const clipUrl = computed(() =>
-  speed.value > 1 ? media.export({ recording_id: props.clip.id, ...speedParams.value }) : media.download(props.clip.id),
+const speedParams = computed(() => (speed.value > 1 ? { speed: speed.value } : {}))
+const subject = computed(() =>
+  props.multi ? `${props.multi.cameraIds.length} cameras · ${props.multi.layoutLabel}` : (props.clip?.label ?? ''),
 )
-const dayUrl = computed(() => media.export({ date: date.value, ...cameraParams.value, ...speedParams.value }))
+const reencoded = computed(() => Boolean(props.multi) || speed.value > 1)
+
+function rangeUrl(range: Record<string, string>): string {
+  if (props.multi) {
+    return media.exportMulti({ camera_id: props.multi.cameraIds, layout: props.multi.layout, ...range, ...speedParams.value })
+  }
+  const clip = props.clip
+  const camera = clip?.cameraId == null ? { unassigned: true } : { camera_id: clip.cameraId }
+  return media.export({ ...range, ...camera, ...speedParams.value })
+}
+
+const iso = (timestamp: number) => new Date(timestamp * 1000).toISOString()
+const clock = (timestamp: number) => formatClock(timestamp, props.timeZone, props.hour12)
+
+const current = computed<{ url: string; title: string; detail: string } | null>(() => {
+  if (props.multi) {
+    const span = props.multi.span
+    if (!span) return null
+    const length = (span.end - span.start) / speed.value
+    return {
+      url: rangeUrl({ start: iso(span.start), end: iso(span.end) }),
+      title: 'Current recordings',
+      detail: `${clock(span.start)} – ${clock(span.end)} · ${formatDuration(length)}`,
+    }
+  }
+  const clip = props.clip
+  if (!clip) return null
+  return {
+    url: speed.value > 1 ? media.export({ recording_id: clip.id, ...speedParams.value }) : media.download(clip.id),
+    title: 'This recording',
+    detail:
+      speed.value > 1
+        ? `${speed.value}× · ${formatDuration((clip.end - clip.start) / speed.value)}`
+        : `Original file · ${formatDuration(clip.end - clip.start)}`,
+  }
+})
+const dayUrl = computed(() => rangeUrl({ date: date.value }))
 
 const toLocalInput = (timestamp: number) => localInputValue(timestamp, props.timeZone)
 
-function openMenu() {
+function toggleMenu() {
   open.value = !open.value
   if (open.value) {
     speed.value = props.rate
@@ -79,31 +117,20 @@ function downloadCustom() {
     return
   }
   error.value = null
-  startDownload(media.export({ start: from.value, end: to.value, ...cameraParams.value, ...speedParams.value }))
+  startDownload(rangeUrl({ start: from.value, end: to.value }))
   open.value = false
 }
-
-function onPointerDown(event: PointerEvent) {
-  if (open.value && root.value && !root.value.contains(event.target as Node)) open.value = false
-}
-
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') open.value = false
-}
-
-onMounted(() => {
-  document.addEventListener('pointerdown', onPointerDown)
-  document.addEventListener('keydown', onKeydown)
-})
-onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', onPointerDown)
-  document.removeEventListener('keydown', onKeydown)
-})
 </script>
 
 <template>
   <div ref="root" class="relative">
-    <button class="btn btn-ghost px-2" title="Download" aria-haspopup="menu" :aria-expanded="open" @click="openMenu">
+    <button
+      class="btn btn-ghost px-2"
+      :title="multi ? 'Download Multi-view' : 'Download'"
+      aria-haspopup="menu"
+      :aria-expanded="open"
+      @click="toggleMenu"
+    >
       <AppIcon name="download" />
     </button>
     <div
@@ -127,24 +154,33 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </div>
-      <p v-if="speed > 1" class="px-3 pb-1.5 text-xs text-muted">
-        Sped-up downloads are re-encoded without sound, so they take longer to prepare.
+      <p v-if="reencoded" class="px-3 pb-1.5 text-xs text-muted">
+        {{
+          multi
+            ? 'The cameras are rendered into one video in the current layout, without sound. This takes longer to prepare.'
+            : 'Sped-up downloads are re-encoded without sound, so they take longer to prepare.'
+        }}
       </p>
 
-      <a :href="clipUrl" download role="menuitem" class="flex items-start gap-3 rounded px-3 py-2 hover:bg-hover" @click="open = false">
+      <a
+        v-if="current"
+        :href="current.url"
+        download
+        role="menuitem"
+        class="flex items-start gap-3 rounded px-3 py-2 hover:bg-hover"
+        @click="open = false"
+      >
         <AppIcon name="film" class="mt-0.5 text-muted" />
         <span>
-          <span class="block font-medium">This recording</span>
-          <span class="text-xs text-muted">
-            {{ speed > 1 ? `${speed}× · ${formatDuration((clip.end - clip.start) / speed)}` : `Original file · ${formatDuration(clip.end - clip.start)}` }}
-          </span>
+          <span class="block font-medium">{{ current.title }}</span>
+          <span class="text-xs text-muted">{{ current.detail }}</span>
         </span>
       </a>
       <a :href="dayUrl" download role="menuitem" class="flex items-start gap-3 rounded px-3 py-2 hover:bg-hover" @click="open = false">
         <AppIcon name="calendar" class="mt-0.5 text-muted" />
         <span>
           <span class="block font-medium">Whole day</span>
-          <span class="text-xs text-muted">{{ clip.label }} · {{ dayLabel }}</span>
+          <span class="text-xs text-muted">{{ subject }} · {{ dayLabel }}</span>
         </span>
       </a>
       <button
@@ -176,7 +212,11 @@ onBeforeUnmount(() => {
         </button>
       </form>
       <p class="border-t border-line px-3 pt-2 pb-1.5 text-xs text-muted">
-        Ranges join {{ clip.label }}'s clips into one MP4. Gaps without recordings are skipped.
+        <template v-if="multi">
+          One MP4 with all {{ multi.cameraIds.length }} cameras in the {{ multi.layoutLabel.toLowerCase() }} layout. Times without a
+          recording stay black.
+        </template>
+        <template v-else>Ranges join {{ clip?.label }}'s clips into one MP4. Gaps without recordings are skipped.</template>
       </p>
     </div>
   </div>

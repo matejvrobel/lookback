@@ -34,3 +34,22 @@ export function firstClipStart(lanes: TimelineLane[]): number | null {
   const starts = lanes.filter((lane) => lane.clips.length).map((lane) => lane.clips[0].start)
   return starts.length ? Math.min(...starts) : null
 }
+
+export function previousClipStart(lanes: TimelineLane[], time: number): number | null {
+  let best: number | null = null
+  for (const lane of lanes) {
+    for (let index = lane.clips.length - 1; index >= 0; index -= 1) {
+      const start = lane.clips[index].start
+      if (start < time) {
+        if (best === null || start > best) best = start
+        break
+      }
+    }
+  }
+  return best
+}
+
+export function lastClipStart(lanes: TimelineLane[]): number | null {
+  const starts = lanes.filter((lane) => lane.clips.length).map((lane) => lane.clips[lane.clips.length - 1].start)
+  return starts.length ? Math.max(...starts) : null
+}

@@ -13,8 +13,11 @@ LABEL org.opencontainers.image.title="Lookback" \
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    PATH=/opt/venv/bin:$PATH \
     PUID=1000 \
     PGID=1000 \
     LOOKBACK_CONFIG_DIR=/config \
@@ -27,9 +30,12 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && setpriv --version
 
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+
 WORKDIR /app
-COPY backend/requirements.txt ./
-RUN pip install -r requirements.txt
+COPY pyproject.toml uv.lock* ./
+RUN if [ -f uv.lock ]; then uv sync --locked --no-dev --no-install-project; else uv sync --no-dev --no-install-project; fi \
+    && rm -rf /root/.cache/uv
 
 COPY backend/app ./app
 COPY --from=frontend /build/dist ./static

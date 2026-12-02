@@ -11,3 +11,4 @@ recordings
 .claude
 *.md
 compose*.yaml
+dev

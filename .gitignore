@@ -8,3 +8,4 @@ cache/
 recordings/
 .env
 dev/
+.claude/
