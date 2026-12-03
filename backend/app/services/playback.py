@@ -2,9 +2,11 @@ import asyncio
 import logging
 import os
 import shutil
+import struct
 import time
 from collections import defaultdict
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from app.models import Recording
@@ -24,9 +26,59 @@ class PlaybackError(RuntimeError):
 def choose_method(recording: Recording, config: PlaybackSettings) -> PlaybackMethod:
     if config.mode == "transcode" or recording.video_codec not in config.direct_video_codecs:
         return PlaybackMethod.hls
-    if recording.container == "mp4" and _audio_ok(recording, config):
+    if recording.container == "mp4" and _audio_ok(recording, config) and not is_fragmented_mp4(recording.path, recording.mtime):
         return PlaybackMethod.direct
     return PlaybackMethod.remux
+
+
+def _box_header(header: bytes, position: int, file_size: int) -> tuple[int, bytes, int] | None:
+    if len(header) < 8:
+        return None
+    size, kind = struct.unpack(">I4s", header[:8])
+    if size == 1 and len(header) >= 16:
+        return struct.unpack(">Q", header[8:16])[0], kind, 16
+    if size == 0:
+        return file_size - position, kind, 8
+    return size, kind, 8
+
+
+def _contains_box(body: bytes, wanted: bytes) -> bool:
+    position = 0
+    while position + 8 <= len(body):
+        parsed = _box_header(body[position : position + 16], position, len(body))
+        if parsed is None or parsed[0] < 8:
+            return False
+        size, kind, _ = parsed
+        if kind == wanted:
+            return True
+        position += size
+    return False
+
+
+@lru_cache(maxsize=4096)
+def is_fragmented_mp4(path: str, mtime: float) -> bool:
+    """True for fragmented MP4 (moof fragments, no total duration), which browsers seek and scrub poorly."""
+    try:
+        with open(path, "rb") as handle:
+            file_size = os.fstat(handle.fileno()).st_size
+            position = 0
+            for _ in range(64):
+                handle.seek(position)
+                parsed = _box_header(handle.read(16), position, file_size)
+                if parsed is None or parsed[0] < 8:
+                    return False
+                size, kind, header_size = parsed
+                if kind == b"moof":
+                    return True
+                if kind == b"moov":
+                    handle.seek(position + header_size)
+                    return _contains_box(handle.read(min(size - header_size, 8 * 1024 * 1024)), b"mvex")
+                position += size
+                if position >= file_size:
+                    return False
+    except OSError:
+        return False
+    return False
 
 
 def _audio_ok(recording: Recording, config: PlaybackSettings) -> bool:
@@ -41,7 +93,7 @@ def _is_fresh(path: Path, source_mtime: float) -> bool:
 
 
 class RemuxCache:
-    """Stream-copies browser-compatible MKVs into faststart MP4s so they can be served with Range support."""
+    """Stream-copies MKV and fragmented MP4 into faststart MP4s with a real duration, served with Range support."""
 
     def __init__(self, directory: Path) -> None:
         self.directory = directory

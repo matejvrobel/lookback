@@ -36,6 +36,14 @@ class LibrarySettings(BaseModel):
     remove_missing: bool = True
     timestamp_patterns: list[str] = Field(default_factory=lambda: list(DEFAULT_TIMESTAMP_PATTERNS))
 
+    @field_validator("root_folders")
+    @classmethod
+    def _has_root_folder(cls, value: list[str]) -> list[str]:
+        folders = [folder.strip() for folder in value if folder.strip()]
+        if not folders:
+            raise ValueError("Add at least one recording folder")
+        return folders
+
     @field_validator("timestamp_patterns")
     @classmethod
     def _valid_patterns(cls, value: list[str]) -> list[str]:
@@ -93,7 +101,7 @@ class UISettings(BaseModel):
     default_playback_rate: Literal[1, 2, 4, 8] = 1
     autoplay_next: bool = True
     autoplay_next_day: bool = False
-    play_on_day_select: bool = False
+    play_on_day_select: bool = True
     timeline_gap_merge_seconds: int = Field(5, ge=0)
     timeline_show_thumbnails: bool = True
 

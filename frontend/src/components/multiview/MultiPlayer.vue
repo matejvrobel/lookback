@@ -248,6 +248,7 @@ defineExpose({ seek, start, clipAtTime, notify, isPlaying: () => playing.value }
           :rate="rate"
           :focused="layout === 'focus' && focusedId === lane.camera_id"
           @focus="toggleFocus(lane)"
+          @toggle="togglePlay"
         />
       </div>
 

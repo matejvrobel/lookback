@@ -29,6 +29,7 @@ export const ICONS = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-5-5"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
   autoplay: '<path d="M4 6h11M4 12h8M4 18h7"/><path d="m15 14 6 4-6 4z"/>',
+  'calendar-play': '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/><path d="m10 13 5 2.5-5 2.5z"/>',
   'calendar-next': '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/><path d="M8 15.5h7M12.5 13l2.5 2.5-2.5 2.5"/>',
   grid: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>',
   square: '<rect x="3" y="5" width="18" height="14" rx="2"/>',

@@ -13,9 +13,22 @@ const props = defineProps<{
   rate: PlaybackRate
   focused: boolean
 }>()
-const emit = defineEmits<{ focus: [] }>()
+const emit = defineEmits<{ focus: []; toggle: [] }>()
 
 const METADATA_TIMEOUT_MS = 30000
+const DOUBLE_CLICK_MS = 250
+
+let clickTimer: number | undefined
+
+function onClick() {
+  window.clearTimeout(clickTimer)
+  clickTimer = window.setTimeout(() => emit('toggle'), DOUBLE_CLICK_MS)
+}
+
+function onDoubleClick() {
+  window.clearTimeout(clickTimer)
+  emit('focus')
+}
 
 const video = ref<HTMLVideoElement | null>(null)
 const loadedId = ref<number | null>(null)
@@ -127,8 +140,9 @@ onBeforeUnmount(() => {
   <div
     class="group relative min-h-0 overflow-hidden rounded-md bg-black"
     :class="focused ? 'ring-2 ring-accent' : ''"
-    :title="`${lane.name} (double-click to enlarge)`"
-    @dblclick="emit('focus')"
+    :title="`${lane.name} (click to play or pause, double-click to enlarge)`"
+    @click="onClick"
+    @dblclick="onDoubleClick"
   >
     <video
       ref="video"
@@ -151,7 +165,8 @@ onBeforeUnmount(() => {
       class="absolute top-1.5 right-1.5 rounded bg-black/60 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
       :title="focused ? 'Show all cameras equally' : 'Enlarge this camera'"
       :aria-label="focused ? 'Show all cameras equally' : `Enlarge ${lane.name}`"
-      @click="emit('focus')"
+      @click.stop="emit('focus')"
+      @dblclick.stop
     >
       <AppIcon :name="focused ? 'grid' : 'zoom-in'" :size="14" />
     </button>

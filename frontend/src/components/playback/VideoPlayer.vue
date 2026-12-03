@@ -24,6 +24,7 @@ const rate = defineModel<PlaybackRate>('rate', { required: true })
 const PRELOAD_WALL_SECONDS = 20
 const GAP_NOTICE_SECONDS = 5
 const METADATA_TIMEOUT_MS = 60000
+const DOUBLE_CLICK_MS = 250
 
 interface Slot {
   clip: PlayableClip | null
@@ -43,6 +44,9 @@ const method = ref<PlaybackInfo['method'] | null>(null)
 const status = ref<'idle' | 'loading' | 'playing' | 'paused' | 'ended' | 'error'>('idle')
 const message = ref<string | null>(null)
 const clock = ref<number | null>(null)
+const flash = ref<'play' | 'pause' | null>(null)
+let flashTimer: number | undefined
+let clickTimer: number | undefined
 let loadToken = 0
 let preloadFor: number | null = null
 let nextClip: PlayableClip | null = null
@@ -251,6 +255,19 @@ function togglePlay() {
   const video = videoEl(active.value)
   if (video.paused) video.play().catch((error) => (message.value = errorMessage(error)))
   else video.pause()
+  flash.value = video.paused ? 'pause' : 'play'
+  window.clearTimeout(flashTimer)
+  flashTimer = window.setTimeout(() => (flash.value = null), 600)
+}
+
+function onSurfaceClick() {
+  window.clearTimeout(clickTimer)
+  clickTimer = window.setTimeout(togglePlay, DOUBLE_CLICK_MS)
+}
+
+function onSurfaceDoubleClick() {
+  window.clearTimeout(clickTimer)
+  fullscreen.toggle()
 }
 
 function jump(seconds: number) {
@@ -300,7 +317,6 @@ defineExpose({ stop })
 <template>
   <div ref="card" class="player-card card flex flex-col p-0">
     <div class="player-frame relative aspect-video w-full overflow-hidden rounded-t-md bg-black xl:aspect-auto xl:h-[56.25cqw] xl:min-h-0 xl:shrink">
-
       <video
         v-for="index in [0, 1]"
         :key="index"
@@ -316,6 +332,18 @@ defineExpose({ stop })
         @pause="onPlayState(index, 'paused')"
         @error="onVideoError(index)"
       />
+      <div
+        v-if="current"
+        class="absolute inset-x-0 top-0 bottom-14 cursor-pointer"
+        title="Click to play or pause, double-click for full screen"
+        @click="onSurfaceClick"
+        @dblclick="onSurfaceDoubleClick"
+      />
+      <div v-if="flash" class="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <span class="flex h-16 w-16 animate-ping items-center justify-center rounded-full bg-black/50 text-white [animation-iteration-count:1]">
+          <AppIcon :name="flash" :size="28" />
+        </span>
+      </div>
 
       <div
         v-if="!current && status !== 'loading'"

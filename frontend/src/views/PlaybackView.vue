@@ -109,6 +109,12 @@ async function setMulti(value: boolean) {
   if (found) startPlayback(toPlayable(found.lane, found.clip), found.offset)
 }
 
+async function togglePlayOnDay() {
+  const current = settingsStore.settings?.ui
+  if (!current) return
+  await settingsStore.saveSection('ui', { ...current, play_on_day_select: !current.play_on_day_select }).catch(() => undefined)
+}
+
 function stopIfCameraHidden() {
   const clip = currentClip.value
   if (multi.value || !clip || !timeline.value) return
@@ -342,6 +348,16 @@ onMounted(async () => {
           Today
         </button>
       </div>
+      <button
+        class="btn px-2.5"
+        :class="ui?.play_on_day_select ? 'bg-accent-fill text-white hover:bg-accent-fill-hover' : 'btn-ghost'"
+        :aria-pressed="!!ui?.play_on_day_select"
+        :title="ui?.play_on_day_select ? 'Play the day when you pick it: on' : 'Play the day when you pick it: off'"
+        :disabled="!ui"
+        @click="togglePlayOnDay"
+      >
+        <AppIcon name="calendar-play" />
+      </button>
       <template #right>
         <span v-if="timeline" class="text-sm text-muted">
           {{ daySummary.clips }} clips · {{ daySummary.cameras }} camera(s) · {{ formatDuration(daySummary.seconds) }}
