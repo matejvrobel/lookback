@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { onBeforeUnmount, onMounted } from 'vue'
 import type { PlaybackRate } from '../../api/types'
 import AppIcon from '../ui/AppIcon.vue'
 
-defineProps<{
+const props = defineProps<{
   disabled: boolean
   playing: boolean
   fullscreen: boolean
@@ -15,6 +16,24 @@ const autoplay = defineModel<boolean>('autoplay', { required: true })
 const autoplayDay = defineModel<boolean>('autoplayDay', { required: true })
 
 const RATES: PlaybackRate[] = [1, 2, 4, 8]
+const JUMP_SECONDS = 10
+
+function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
+}
+
+/** Arrow keys seek like the 10 s buttons, also across recordings, instead of the browser's per-file seeking. */
+function onKeydown(event: KeyboardEvent) {
+  if (props.disabled || event.altKey || event.ctrlKey || event.metaKey || isTyping(event.target)) return
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+  event.preventDefault()
+  event.stopPropagation()
+  emit('jump', event.key === 'ArrowRight' ? JUMP_SECONDS : -JUMP_SECONDS)
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown, true))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
 </script>
 
 <template>
@@ -23,13 +42,13 @@ const RATES: PlaybackRate[] = [1, 2, 4, 8]
       <button class="btn btn-ghost px-2" title="Previous clip" :disabled="disabled" @click="emit('prev')">
         <AppIcon name="skip-prev" />
       </button>
-      <button class="btn btn-ghost px-1.5 text-xs tabular-nums" title="Back 10 seconds" :disabled="disabled" @click="emit('jump', -10)">
+      <button class="btn btn-ghost px-1.5 text-xs tabular-nums" title="Back 10 seconds (Left arrow)" :disabled="disabled" @click="emit('jump', -10)">
         −10s
       </button>
       <button class="btn btn-ghost px-2" :title="playing ? 'Pause' : 'Play'" :disabled="disabled" @click="emit('toggle')">
         <AppIcon :name="playing ? 'pause' : 'play'" />
       </button>
-      <button class="btn btn-ghost px-1.5 text-xs tabular-nums" title="Forward 10 seconds" :disabled="disabled" @click="emit('jump', 10)">
+      <button class="btn btn-ghost px-1.5 text-xs tabular-nums" title="Forward 10 seconds (Right arrow)" :disabled="disabled" @click="emit('jump', 10)">
         +10s
       </button>
       <button class="btn btn-ghost px-2" title="Next clip" :disabled="disabled" @click="emit('next')">

@@ -25,6 +25,7 @@ const PRELOAD_WALL_SECONDS = 20
 const GAP_NOTICE_SECONDS = 5
 const METADATA_TIMEOUT_MS = 60000
 const DOUBLE_CLICK_MS = 250
+const SEEK_BAR_MS = 1800
 
 interface Slot {
   clip: PlayableClip | null
@@ -46,6 +47,8 @@ const message = ref<string | null>(null)
 const clock = ref<number | null>(null)
 const flash = ref<'play' | 'pause' | null>(null)
 let flashTimer: number | undefined
+const seekBar = ref(false)
+let seekBarTimer: number | undefined
 let clickTimer: number | undefined
 let loadToken = 0
 let preloadFor: number | null = null
@@ -53,6 +56,11 @@ let nextClip: PlayableClip | null = null
 const card = ref<HTMLElement | null>(null)
 const fullscreen = useFullscreen(card)
 
+const progress = computed(() => {
+  const clip = current.value
+  if (!clip || clock.value === null) return 0
+  return Math.min(1, Math.max(0, (clock.value - clip.start) / Math.max(1, clip.end - clip.start)))
+})
 const clockLabel = computed(() => (clock.value === null ? '--:--:--' : formatClock(clock.value, props.timeZone, props.hour12, true)))
 
 function setVideo(index: number, element: Element | ComponentPublicInstance | null) {
@@ -270,11 +278,51 @@ function onSurfaceDoubleClick() {
   fullscreen.toggle()
 }
 
-function jump(seconds: number) {
-  if (!current.value) return
+function showSeekBar() {
+  seekBar.value = true
+  window.clearTimeout(seekBarTimer)
+  seekBarTimer = window.setTimeout(() => (seekBar.value = false), SEEK_BAR_MS)
+}
+
+/**
+ * Seeks by a number of seconds. Past either end of the recording it continues into the neighbouring one
+ * only with auto-play on (skipping gaps, as auto-play does), and into other days only with the next-day toggle.
+ */
+async function jump(seconds: number) {
+  const clip = current.value
+  if (!clip) return
+  showSeekBar()
   const video = videoEl(active.value)
-  const limit = Number.isFinite(video.duration) ? video.duration - 0.25 : Infinity
-  video.currentTime = Math.min(Math.max(0, video.currentTime + seconds), limit)
+  const length = Number.isFinite(video.duration) ? video.duration : clip.end - clip.start
+  const target = video.currentTime + seconds
+  if (target >= 0 && target < length - 0.25) {
+    video.currentTime = target
+    return
+  }
+  const clamp = (text: string) => {
+    video.currentTime = Math.min(Math.max(0, target), length - 0.25)
+    message.value = text
+  }
+  if (!autoplay.value) {
+    clamp(
+      seconds > 0
+        ? 'End of this recording. Turn on auto-play to seek into the next one.'
+        : 'Start of this recording. Turn on auto-play to seek into the previous one.',
+    )
+    return
+  }
+  const resolver = seconds > 0 ? props.resolveNext : props.resolvePrevious
+  const neighbour = await resolver(clip, true).catch(() => null)
+  if (current.value !== clip) return
+  if (!neighbour) {
+    const edge = seconds > 0 ? 'No later recording' : 'No earlier recording'
+    clamp(autoplayDay.value ? `${edge}.` : `${edge} today. Turn on the next-day toggle to seek into other days.`)
+    return
+  }
+  const neighbourLength = neighbour.end - neighbour.start
+  const offset = seconds > 0 ? target - length : neighbourLength + target
+  await play(neighbour, Math.min(Math.max(0, offset), Math.max(0, neighbourLength - 1)), true)
+  showSeekBar()
 }
 
 watch(rate, () => videoEls.forEach((video) => video && applyRate(video)))
@@ -339,6 +387,16 @@ defineExpose({ stop })
         @click="onSurfaceClick"
         @dblclick="onSurfaceDoubleClick"
       />
+      <div
+        v-if="seekBar && current"
+        class="pointer-events-none absolute inset-x-3 bottom-16 flex items-center gap-3 rounded bg-black/70 px-3 py-2 text-xs text-white tabular-nums"
+      >
+        <span class="font-mono">{{ clockLabel }}</span>
+        <div class="relative h-1.5 flex-1 overflow-hidden rounded-full bg-white/25">
+          <div class="absolute inset-y-0 left-0 rounded-full bg-accent" :style="{ width: `${progress * 100}%` }" />
+        </div>
+        <span class="text-zinc-300">{{ current.label }}</span>
+      </div>
       <div v-if="flash" class="pointer-events-none absolute inset-0 flex items-center justify-center">
         <span class="flex h-16 w-16 animate-ping items-center justify-center rounded-full bg-black/50 text-white [animation-iteration-count:1]">
           <AppIcon :name="flash" :size="28" />

@@ -178,8 +178,75 @@ function togglePlay() {
   playing.value = true
 }
 
+/** Start and end of the recordings that cover a moment, across all cameras. */
+function spanAt(timestamp: number): { start: number; end: number } | null {
+  const covering = props.lanes.map((lane) => clipAt(lane.clips, timestamp)).filter((clip) => clip !== null)
+  if (!covering.length) return null
+  return { start: Math.min(...covering.map((clip) => clip.start)), end: Math.max(...covering.map((clip) => clip.end)) }
+}
+
+function previousClipEnd(timestamp: number): number | null {
+  let best: number | null = null
+  for (const lane of props.lanes) {
+    for (let index = lane.clips.length - 1; index >= 0; index -= 1) {
+      const end = lane.clips[index].end
+      if (end <= timestamp) {
+        if (best === null || end > best) best = end
+        break
+      }
+    }
+  }
+  return best
+}
+
+/**
+ * Seeks like the single player: past the recordings at the current time it continues into the next or
+ * previous ones (skipping gaps) only with auto-play on, and into other days only with the next-day toggle.
+ */
 function jump(seconds: number) {
-  if (time.value !== null) seek(time.value + seconds)
+  const now = time.value
+  if (now === null) return
+  const target = now + seconds
+  let base = now
+  if (!anyClipAt(props.lanes, now)) {
+    // Playback that stopped at the end of a recording leaves the clock up to one tick past it.
+    const ended = previousClipEnd(now)
+    if (ended === null || now - ended > (TICK_MS / 1000) * rate.value + 0.5) {
+      seek(target)
+      return
+    }
+    base = ended - 0.001
+  }
+  if (anyClipAt(props.lanes, target)) {
+    seek(target)
+    return
+  }
+  const span = spanAt(base)!
+  const edge = seconds > 0 ? span.end - 0.25 : span.start
+  if (!autoplay.value) {
+    seek(edge)
+    notify(
+      seconds > 0
+        ? 'End of these recordings. Turn on auto-play to seek into the next ones.'
+        : 'Start of these recordings. Turn on auto-play to seek into the previous ones.',
+    )
+    return
+  }
+  const overshoot = seconds > 0 ? target - span.end : span.start - target
+  const landing = seconds > 0 ? nextClipStart(props.lanes, span.end - 0.001) : previousClipEnd(span.start)
+  const inDay = landing !== null && (seconds > 0 ? landing < props.dayEnd : landing > props.dayStart)
+  if (!inDay) {
+    if (autoplayDay.value) {
+      emit('change-day', seconds > 0 ? 1 : -1, true)
+      return
+    }
+    seek(edge)
+    notify(`No ${seconds > 0 ? 'later' : 'earlier'} recordings today. Turn on the next-day toggle to seek into other days.`)
+    return
+  }
+  const shifted = seconds > 0 ? landing + overshoot : landing - overshoot
+  const into = spanAt(seconds > 0 ? landing : landing - 0.001)
+  seek(into ? Math.min(Math.max(shifted, into.start), into.end - 0.25) : landing)
 }
 
 function step(direction: 1 | -1) {
